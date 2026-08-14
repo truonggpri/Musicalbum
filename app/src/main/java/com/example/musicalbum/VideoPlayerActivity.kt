@@ -2,6 +2,7 @@ package com.example.musicalbum
 
 import android.net.Uri
 import android.os.Bundle
+import android.widget.ImageView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
@@ -26,6 +27,10 @@ class VideoPlayerActivity : AppCompatActivity() {
             it.setMediaItem(MediaItem.fromUri(videoUri))
             it.prepare()
             it.playWhenReady = true
+        }
+
+        findViewById<ImageView>(R.id.btnInfoVideo).setOnClickListener {
+            MediaInfoHelper.showFileInfo(this, videoUri, isVideo = true)
         }
     }
 

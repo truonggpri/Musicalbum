@@ -5,74 +5,105 @@
     android:orientation="vertical"
     android:background="@color/surface_dark">
 
-    <!-- Thanh chọn nhiều -->
+    <!-- Thanh chọn nhiều — dãy nút bọc trong HorizontalScrollView để không bị tràn/che
+         khỏi màn hình hẹp khi xếp cứng trên 1 hàng. -->
     <LinearLayout
         android:id="@+id/layoutSelectionBar"
         android:layout_width="match_parent"
         android:layout_height="52dp"
         android:orientation="horizontal"
         android:gravity="center_vertical"
-        android:paddingHorizontal="16dp"
+        android:paddingStart="16dp"
         android:background="@drawable/bg_selection_bar"
         android:visibility="gone">
 
         <TextView
             android:id="@+id/tvSelectionCount"
-            android:layout_width="0dp"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
+            android:layout_marginEnd="10dp"
+            android:maxLines="1"
+            android:ellipsize="end"
             android:textColor="@color/text_primary"
             android:textSize="13sp"
             android:fontFamily="sans-serif-medium"/>
 
-        <TextView
-            android:id="@+id/btnSelectAll"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Chọn tất cả"
-            android:textColor="@color/primary"
-            android:textSize="13sp"
-            android:background="@drawable/bg_pill_button"
-            android:layout_marginEnd="8dp"/>
+        <HorizontalScrollView
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:scrollbars="none"
+            android:overScrollMode="never"
+            android:clipToPadding="false"
+            android:paddingEnd="16dp">
 
-        <TextView
-            android:id="@+id/btnAddFavVideo"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text=" Yêu thích"
-            android:textColor="@color/heart_red"
-            android:textSize="13sp"
-            android:background="@drawable/bg_pill_button"
-            android:layout_marginEnd="8dp"/>
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
 
-        <TextView
-            android:id="@+id/btnDeleteVideo"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text=" Xóa"
-            android:textColor="@color/error"
-            android:textSize="13sp"
-            android:background="@drawable/bg_pill_button"
-            android:layout_marginEnd="8dp"/>
+                <TextView
+                    android:id="@+id/btnSelectAll"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Chọn tất cả"
+                    android:textColor="@color/primary"
+                    android:textSize="13sp"
+                    android:background="@drawable/bg_pill_button"
+                    android:layout_marginEnd="8dp"/>
 
-        <TextView
-            android:id="@+id/btnRenameVideo"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text=" Sửa tên"
-            android:textColor="@color/success"
-            android:textSize="13sp"
-            android:background="@drawable/bg_pill_button"
-            android:layout_marginEnd="8dp"/>
+                <TextView
+                    android:id="@+id/btnAddFavVideo"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text=" Yêu thích"
+                    android:textColor="@color/heart_red"
+                    android:textSize="13sp"
+                    android:background="@drawable/bg_pill_button"
+                    android:layout_marginEnd="8dp"/>
 
-        <TextView
-            android:id="@+id/btnCancelVideo"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Hủy"
-            android:textColor="@color/text_secondary"
-            android:textSize="13sp"
-            android:background="@drawable/bg_pill_button"/>
+                <TextView
+                    android:id="@+id/btnDeleteVideo"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text=" Xóa"
+                    android:textColor="@color/error"
+                    android:textSize="13sp"
+                    android:background="@drawable/bg_pill_button"
+                    android:layout_marginEnd="8dp"/>
+
+                <TextView
+                    android:id="@+id/btnRenameVideo"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text=" Sửa tên"
+                    android:textColor="@color/success"
+                    android:textSize="13sp"
+                    android:background="@drawable/bg_pill_button"
+                    android:layout_marginEnd="8dp"/>
+
+                <TextView
+                    android:id="@+id/btnBackupVideo"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text=" Sao lưu"
+                    android:textColor="@color/primary_light"
+                    android:textSize="13sp"
+                    android:background="@drawable/bg_pill_button"
+                    android:layout_marginEnd="8dp"/>
+
+                <TextView
+                    android:id="@+id/btnCancelVideo"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Hủy"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="13sp"
+                    android:background="@drawable/bg_pill_button"/>
+
+            </LinearLayout>
+        </HorizontalScrollView>
 
     </LinearLayout>
 
@@ -105,12 +136,19 @@
 
     </LinearLayout>
 
-    <androidx.recyclerview.widget.RecyclerView
-        android:id="@+id/rvVideos"
+    <androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+        android:id="@+id/swipeRefresh"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:clipToPadding="false"
-        android:padding="2dp"
-        android:layoutAnimation="@anim/layout_animation_scale_bounce"/>
+        android:layout_height="match_parent">
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/rvVideos"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clipToPadding="false"
+            android:padding="2dp"
+            android:layoutAnimation="@anim/layout_animation_scale_bounce"/>
+
+    </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
 
 </LinearLayout>

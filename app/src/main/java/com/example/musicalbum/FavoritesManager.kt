@@ -85,4 +85,23 @@ object FavoritesManager {
         uris.forEach { set.add(it.toString()) }
         getPrefs(context).edit().putStringSet(KEY_MUSIC, set).apply()
     }
+
+    // ── Bỏ nhiều cùng lúc (dùng khi 1 file bị chuyển vào thùng rác) ──
+    fun removeImages(context: Context, uris: List<Uri>) {
+        val set = getFavoriteImages(context)
+        uris.forEach { set.remove(it.toString()) }
+        getPrefs(context).edit().putStringSet(KEY_IMAGES, set).apply()
+    }
+
+    fun removeVideos(context: Context, uris: List<Uri>) {
+        val set = getFavoriteVideos(context)
+        uris.forEach { set.remove(it.toString()) }
+        getPrefs(context).edit().putStringSet(KEY_VIDEOS, set).apply()
+    }
+
+    fun removeMusic(context: Context, uris: List<Uri>) {
+        val set = getFavoriteMusic(context)
+        uris.forEach { set.remove(it.toString()) }
+        getPrefs(context).edit().putStringSet(KEY_MUSIC, set).apply()
+    }
 }

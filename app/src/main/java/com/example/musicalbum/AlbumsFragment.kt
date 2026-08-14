@@ -14,6 +14,7 @@ import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.SimpleItemAnimator
 import com.bumptech.glide.Glide
+import com.bumptech.glide.load.resource.drawable.DrawableTransitionOptions
 
 class AlbumsFragment : Fragment() {
 
@@ -48,6 +49,11 @@ class AlbumsFragment : Fragment() {
     }
 
     private fun loadAlbums() {
+        // ViewPager2 có thể hủy rồi tạo lại View của fragment này (cuộn xa rồi quay
+        // lại) mà không tạo instance Fragment mới — nếu không clear(), loadAlbums()
+        // chạy lần 2 sẽ cộng dồn vào danh sách album đã có, gây nhân đôi.
+        albums.clear()
+
         data class AlbumData(
             val name: String,
             var imageCount: Int = 0,
@@ -174,6 +180,7 @@ class AlbumsFragment : Fragment() {
             Glide.with(holder.itemView)
                 .load(album.coverUri)
                 .centerCrop()
+                .transition(DrawableTransitionOptions.withCrossFade(200))
                 .into(holder.imgCover)
 
             holder.itemView.setOnClickListener {

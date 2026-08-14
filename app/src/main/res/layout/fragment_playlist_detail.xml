@@ -22,6 +22,7 @@
             android:src="@android:drawable/ic_menu_revert"
             android:padding="8dp"
             android:background="@drawable/ripple_circle"
+            android:stateListAnimator="@animator/btn_press_scale"
             app:tint="@color/text_secondary"/>
 
         <TextView

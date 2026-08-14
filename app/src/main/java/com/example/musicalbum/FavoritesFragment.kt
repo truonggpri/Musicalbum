@@ -19,6 +19,7 @@ import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.SimpleItemAnimator
 import com.bumptech.glide.Glide
+import com.bumptech.glide.load.resource.drawable.DrawableTransitionOptions
 
 // Tab Yêu thích hợp nhất: 1 màn hình duy nhất, lọc theo loại (Tất cả/Ảnh/Video/Nhạc)
 // thay vì 3 màn hình rời rạc mở qua menu như trước. Vì đây giờ là 1 tab thật trong
@@ -122,17 +123,25 @@ class FavoritesFragment : Fragment() {
     private fun reload() {
         val context = requireContext().applicationContext
         Thread {
+            // Mục đã chuyển vào thùng rác coi như không tồn tại cho tới khi được
+            // khôi phục — ẩn khỏi Yêu thích chứ không xóa khỏi danh sách yêu thích.
+            val trashedUris = TrashManager.trashedUriSet(context)
             val photos = FavoritesManager.getFavoriteImages(context)
+                .filterNot { it in trashedUris }
                 .map { FavItem.Photo(Uri.parse(it)) }
-            val videos = FavoritesManager.getFavoriteVideos(context).map { uriStr ->
-                val uri = Uri.parse(uriStr)
-                FavItem.Video(uri, getVideoDuration(context, uri))
-            }
-            val songs = FavoritesManager.getFavoriteMusic(context).map { uriStr ->
-                val uri = Uri.parse(uriStr)
-                val (title, artist) = getSongInfo(context, uri)
-                FavItem.Song(uri, title, artist)
-            }
+            val videos = FavoritesManager.getFavoriteVideos(context)
+                .filterNot { it in trashedUris }
+                .map { uriStr ->
+                    val uri = Uri.parse(uriStr)
+                    FavItem.Video(uri, getVideoDuration(context, uri))
+                }
+            val songs = FavoritesManager.getFavoriteMusic(context)
+                .filterNot { it in trashedUris }
+                .map { uriStr ->
+                    val uri = Uri.parse(uriStr)
+                    val (title, artist) = getSongInfo(context, uri)
+                    FavItem.Song(uri, title, artist)
+                }
             recyclerView.post {
                 if (!isAdded) return@post
                 allPhotos.clear(); allPhotos.addAll(photos)
@@ -332,7 +341,8 @@ class FavoritesFragment : Fragment() {
         }
 
         private fun bindMedia(h: MediaVH, uri: Uri, isVideo: Boolean, duration: Long, onRemove: () -> Unit) {
-            Glide.with(h.itemView).load(uri).centerCrop().into(h.img)
+            Glide.with(h.itemView).load(uri).centerCrop()
+                .transition(DrawableTransitionOptions.withCrossFade(200)).into(h.img)
             h.cbSelect.visibility = View.GONE
             h.iconVideo.visibility = if (isVideo) View.VISIBLE else View.GONE
             h.tvDuration.visibility = if (isVideo) View.VISIBLE else View.GONE

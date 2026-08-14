@@ -36,7 +36,7 @@ object PlaylistPicker {
             hint = "Tên playlist"
             setPadding(60, 40, 60, 40)
         }
-        AlertDialog.Builder(context)
+        val dialog = AlertDialog.Builder(context)
             .setTitle("Playlist mới")
             .setView(et)
             .setPositiveButton("Tạo") { _, _ ->
@@ -53,6 +53,9 @@ object PlaylistPicker {
                 onChanged()
             }
             .setNegativeButton("Hủy", null)
-            .show()
+            .create()
+        dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
+        dialog.show()
+        et.requestFocus()
     }
 }

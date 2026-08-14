@@ -2,14 +2,12 @@ package com.example.musicalbum
 
 import android.content.ComponentName
 import android.content.ContentUris
-import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.graphics.Bitmap
 import android.os.Build
 import android.app.Activity
-import android.app.RecoverableSecurityException
 import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Bundle
@@ -38,11 +36,7 @@ import androidx.recyclerview.widget.ListUpdateCallback
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.SimpleItemAnimator
 
-class MusicFragment : Fragment() {
-
-    companion object {
-        private const val MUSIC_EDIT_PREFS = "music_edit_prefs"
-    }
+class MusicFragment : Fragment(), OnReturnFromOverlay {
 
     data class Song(
         val id: Long,
@@ -110,14 +104,30 @@ class MusicFragment : Fragment() {
     private lateinit var btnPlayPause: ImageButton
     private lateinit var seekBar: SeekBar
     private lateinit var adapter: SongAdapter
+    private lateinit var swipeRefresh: androidx.swiperefreshlayout.widget.SwipeRefreshLayout
     private lateinit var etSearch: android.widget.EditText
     private lateinit var layoutSelectionBar: View
     private lateinit var tvSelectionCount: TextView
     private lateinit var btnShuffle: ImageButton
     private lateinit var btnRepeat: ImageButton
     private lateinit var tvCount: TextView
-    private var pendingMusicEdit: PendingMusicEdit? = null
+    private lateinit var btnFreeMusic: TextView
     private lateinit var imgMiniPlayerArt: ImageView
+
+    private var pendingTrashUris: List<Uri> = emptyList()
+
+    private val trashMusicLauncher = registerForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            TrashManager.trash(requireContext(), pendingTrashUris, TrashManager.Kind.MUSIC)
+            Toast.makeText(requireContext(), "Đã chuyển ${pendingTrashUris.size} bài vào thùng rác", Toast.LENGTH_SHORT).show()
+            exitSelectionMode()
+            refreshSongs()
+        } else {
+            Toast.makeText(requireContext(), "Đã hủy", Toast.LENGTH_SHORT).show()
+        }
+    }
     
     private var editingCoverUri: Uri? = null
     private var coverPreviewView: ImageView? = null
@@ -136,18 +146,6 @@ class MusicFragment : Fragment() {
             editingCoverUri = uri
             coverPreviewView?.let { updateCoverPreview(it, uri) }
         }
-    }
-
-    private val editPermissionLauncher = registerForActivityResult(
-        ActivityResultContracts.StartIntentSenderForResult()
-    ) { result ->
-        val pending = pendingMusicEdit ?: return@registerForActivityResult
-        if (result.resultCode == Activity.RESULT_OK) {
-            applyMusicEdits(pending, false)
-        } else {
-            Toast.makeText(requireContext(), "Bạn cần cấp quyền để sửa nhạc", Toast.LENGTH_SHORT).show()
-        }
-        pendingMusicEdit = null
     }
 
     private val seekHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -189,6 +187,9 @@ class MusicFragment : Fragment() {
         imgMiniPlayerArt = view.findViewById(R.id.imgMiniPlayerArt)
 
         val recyclerView = view.findViewById<RecyclerView>(R.id.rvSongs)
+        swipeRefresh = view.findViewById(R.id.swipeRefresh)
+        swipeRefresh.setColorSchemeResources(R.color.primary)
+        swipeRefresh.setOnRefreshListener { refreshSongs() }
         recyclerView.layoutManager = LinearLayoutManager(requireContext())
         recyclerView.setHasFixedSize(true)
         (recyclerView.itemAnimator as? SimpleItemAnimator)?.supportsChangeAnimations = false
@@ -208,11 +209,18 @@ class MusicFragment : Fragment() {
             recyclerView.post {
                 fullSongsList.clear()
                 fullSongsList.addAll(loaded)
-                updateSongs(loaded)
+                refreshVisibleSongs()
                 tvCount.text = "${songs.size} bài hát"
                 tvCount.visibility = View.VISIBLE
+                swipeRefresh.isRefreshing = false
             }
         }.start()
+
+        // Bấm vào phần thông tin bài hát trên mini-player → mở màn hình phát nhạc đầy đủ
+        // (không phát lại từ đầu, chỉ đồng bộ UI với bài đang phát trong service).
+        view.findViewById<View>(R.id.layoutMiniPlayerRow).setOnClickListener {
+            openFullPlayer()
+        }
 
         // Nút phát nhạc
         btnPlayPause.setOnClickListener {
@@ -220,11 +228,14 @@ class MusicFragment : Fragment() {
             btnPlayPause.startAnimation(scaleAnim)
             togglePlayPause()
         }
+        // Prev/Next trên mini-player chỉ chuyển bài ngầm trong service (giống Play/Pause),
+        // không được mở MusicPlayerActivity — dùng playSongInService()/playNextInBackground()
+        // thay vì playSong()/playNext() vốn luôn startActivity().
         view.findViewById<ImageButton>(R.id.btnPrev).setOnClickListener {
-            if (currentIndex > 0) playSong(currentIndex - 1)
+            playPreviousInBackground()
         }
         view.findViewById<ImageButton>(R.id.btnNext).setOnClickListener {
-            playNext()
+            playNextInBackground()
         }
 
         // Shuffle
@@ -322,19 +333,14 @@ class MusicFragment : Fragment() {
             }
         }
 
-        // Xóa nhạc đã chọn
+        // Chuyển nhạc đã chọn vào thùng rác
         view.findViewById<TextView>(R.id.btnDeleteMusic).setOnClickListener {
             val selected = songs.filter { it.isSelected }.map { it.uri }
             if (selected.isEmpty()) {
                 Toast.makeText(requireContext(), "Chưa chọn bài nào!", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
-            AlertDialog.Builder(requireContext())
-                .setTitle("Xóa nhạc")
-                .setMessage("Bạn có chắc muốn xóa ${selected.size} bài?")
-                .setPositiveButton("Xóa") { _, _ -> deleteSelectedMusic(selected) }
-                .setNegativeButton("Hủy", null)
-                .show()
+            trashSelectedMusic(selected)
         }
 
         // Sửa tên nhạc (chỉ 1 bài)
@@ -347,6 +353,31 @@ class MusicFragment : Fragment() {
             showEditMusicDialog(selected.first())
         }
 
+        // Xem chi tiết bài hát (chỉ 1 bài)
+        view.findViewById<TextView>(R.id.btnInfoMusic).setOnClickListener {
+            val selected = songs.filter { it.isSelected }
+            if (selected.size != 1) {
+                Toast.makeText(requireContext(), "Chọn đúng 1 bài để xem chi tiết!", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            val song = selected.first()
+            MediaInfoHelper.showAudioFileInfo(requireContext(), song.uri, song.title, song.artist)
+        }
+
+        // Sao lưu bài hát đã chọn lên Google Drive
+        view.findViewById<TextView>(R.id.btnBackupMusic).setOnClickListener {
+            val selected = songs.filter { it.isSelected }.map { it.uri }
+            if (selected.isEmpty()) {
+                Toast.makeText(requireContext(), "Chưa chọn bài nào!", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            DriveBackupHelper.backupUris(requireActivity(), selected) { successCount ->
+                if (!isAdded) return@backupUris
+                Toast.makeText(requireContext(), "Đã sao lưu $successCount/${selected.size} bài lên Drive", Toast.LENGTH_LONG).show()
+                exitSelectionMode()
+            }
+        }
+
         // ✅ Hủy chọn
         view.findViewById<TextView>(R.id.btnCancelMusic).setOnClickListener {
             exitSelectionMode()
@@ -356,6 +387,12 @@ class MusicFragment : Fragment() {
         val btnSort = view.findViewById<TextView>(R.id.btnSortMusic)
         btnSort.visibility = View.VISIBLE
         btnSort.setOnClickListener { showSortDialog() }
+
+        // Duyệt/tải nhạc miễn phí bản quyền từ Jamendo
+        btnFreeMusic = view.findViewById(R.id.btnFreeMusic)
+        btnFreeMusic.setOnClickListener {
+            openFreeMusicBrowser()
+        }
 
         if (!serviceBound) {
             val serviceIntent = Intent(requireContext(), MusicService::class.java)
@@ -381,14 +418,7 @@ class MusicFragment : Fragment() {
     }
 
     private fun applySortMode() {
-        val sorted = when (currentSortMode) {
-            0 -> fullSongsList.sortedBy { it.title.lowercase() }
-            1 -> fullSongsList.sortedBy { it.artist.lowercase() }
-            2 -> fullSongsList.sortedBy { it.duration }
-            3 -> fullSongsList.sortedByDescending { it.id }
-            else -> fullSongsList
-        }
-        updateSongs(sorted)
+        refreshVisibleSongs()
         val labels = arrayOf("Tên ▾", "Ca sĩ ▾", "Thời lượng ▾", "Mới nhất ▾")
         view?.findViewById<TextView>(R.id.btnSortMusic)?.text = labels.getOrElse(currentSortMode) { "Sắp xếp ▾" }
     }
@@ -410,18 +440,22 @@ class MusicFragment : Fragment() {
         diffResult.dispatchUpdatesTo(adapter)
     }
 
-    private fun deleteSelectedMusic(uris: List<Uri>) {
-        val resolver = requireContext().contentResolver
-        var count = 0
-        for (uri in uris) {
+    private fun trashSelectedMusic(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             try {
-                val rows = resolver.delete(uri, null, null)
-                if (rows > 0) count++
-            } catch (_: Exception) {}
+                pendingTrashUris = uris
+                val pendingIntent = MediaStore.createTrashRequest(requireContext().contentResolver, uris, true)
+                trashMusicLauncher.launch(IntentSenderRequest.Builder(pendingIntent.intentSender).build())
+            } catch (e: Exception) {
+                Toast.makeText(requireContext(), "Lỗi: ${e.message}", Toast.LENGTH_SHORT).show()
+            }
+        } else {
+            TrashManager.trash(requireContext(), uris, TrashManager.Kind.MUSIC)
+            Toast.makeText(requireContext(), "Đã chuyển ${uris.size} bài vào thùng rác", Toast.LENGTH_SHORT).show()
+            exitSelectionMode()
+            refreshSongs()
         }
-        Toast.makeText(requireContext(), "Đã xóa $count bài", Toast.LENGTH_SHORT).show()
-        exitSelectionMode()
-        refreshSongs()
     }
 
     private fun showEditMusicDialog(song: Song) {
@@ -450,7 +484,7 @@ class MusicFragment : Fragment() {
         val btnClearCover = Button(requireContext()).apply {
             text = "Xóa ảnh nền"
         }
-        editingCoverUri = getCustomCoverForSong(requireContext(), song.uri)
+        editingCoverUri = MusicCoverStore.getCoverUri(requireContext(), song.uri)
         coverPreviewView = imgCover
         updateCoverPreview(imgCover, editingCoverUri)
         btnChooseCover.setOnClickListener {
@@ -476,10 +510,7 @@ class MusicFragment : Fragment() {
                     return@setPositiveButton
                 }
                 val artistValue = if (newArtist.isEmpty()) "Unknown Artist" else newArtist
-                applyMusicEdits(
-                    PendingMusicEdit(song.uri, newTitle, artistValue, editingCoverUri),
-                    true
-                )
+                applyMusicEdits(PendingMusicEdit(song.uri, newTitle, artistValue, editingCoverUri))
             }
             .setNegativeButton("Hủy", null)
             .create()
@@ -487,85 +518,27 @@ class MusicFragment : Fragment() {
             coverPreviewView = null
             editingCoverUri = null
         }
+        dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
         dialog.show()
+        etTitle.requestFocus()
+        etTitle.setSelection(0, etTitle.text.length)
     }
 
-    private fun applyMusicEdits(edit: PendingMusicEdit, requestPermissionIfNeeded: Boolean) {
-        try {
-            val currentDisplayName = getCurrentDisplayName(edit.songUri)
-            val updatedDisplayName = buildDisplayName(edit.newTitle, currentDisplayName)
-            
-            // For Android Q+, we need to use the proper update method
-            val values = ContentValues().apply {
-                put(MediaStore.Audio.Media.TITLE, edit.newTitle)
-                put(MediaStore.Audio.Media.ARTIST, edit.newArtist)
-                put(MediaStore.Audio.Media.DISPLAY_NAME, updatedDisplayName)
-            }
-            
-            val rows = requireContext().contentResolver.update(edit.songUri, values, null, null)
-            
-            if (rows > 0) {
-                saveCustomCoverForSong(edit.songUri, edit.coverUri)
-                // Ảnh bìa cũ trong cache đã lỗi thời sau khi sửa — bỏ để lần bind tới đọc lại.
-                albumArtCache.remove(edit.songUri.toString())
-                Toast.makeText(requireContext(), "Đã cập nhật bài hát", Toast.LENGTH_SHORT).show()
-                exitSelectionMode()
-                refreshSongs()
-            } else {
-                // On Android 10+, might need to use alternative method
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    applyMusicEditsAndroidQ(edit)
-                } else {
-                    Toast.makeText(requireContext(), "Không thể cập nhật bài hát", Toast.LENGTH_SHORT).show()
-                }
-            }
-        } catch (e: SecurityException) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && requestPermissionIfNeeded) {
-                val recoverable = e as? RecoverableSecurityException
-                if (recoverable != null) {
-                    pendingMusicEdit = edit
-                    val intentSender = recoverable.userAction.actionIntent.intentSender
-                    editPermissionLauncher.launch(IntentSenderRequest.Builder(intentSender).build())
-                    return
-                }
-            }
-            Toast.makeText(requireContext(), "Lỗi cập nhật: ${e.message}", Toast.LENGTH_SHORT).show()
-        } catch (e: Exception) {
-            e.printStackTrace()
-            Toast.makeText(requireContext(), "Lỗi cập nhật: ${e.message}", Toast.LENGTH_SHORT).show()
-        }
-    }
-    
-    private fun applyMusicEditsAndroidQ(edit: PendingMusicEdit) {
-        try {
-            // For Android 10+, try updating with IS_PENDING flag
-            val values = ContentValues().apply {
-                put(MediaStore.Audio.Media.TITLE, edit.newTitle)
-                put(MediaStore.Audio.Media.ARTIST, edit.newArtist)
-                put(MediaStore.Audio.Media.IS_PENDING, 1)
-            }
-            
-            val rows = requireContext().contentResolver.update(edit.songUri, values, null, null)
-            
-            if (rows > 0) {
-                // Clear pending flag
-                values.clear()
-                values.put(MediaStore.Audio.Media.IS_PENDING, 0)
-                requireContext().contentResolver.update(edit.songUri, values, null, null)
-                
-                saveCustomCoverForSong(edit.songUri, edit.coverUri)
-                // Ảnh bìa cũ trong cache đã lỗi thời sau khi sửa — bỏ để lần bind tới đọc lại.
-                albumArtCache.remove(edit.songUri.toString())
-                Toast.makeText(requireContext(), "Đã cập nhật bài hát", Toast.LENGTH_SHORT).show()
-                exitSelectionMode()
-                refreshSongs()
-            } else {
-                Toast.makeText(requireContext(), "Không thể cập nhật - cần quyền MANAGE_EXTERNAL_STORAGE", Toast.LENGTH_SHORT).show()
-            }
-        } catch (e: Exception) {
-            e.printStackTrace()
-            Toast.makeText(requireContext(), "Lỗi cập nhật: ${e.message}", Toast.LENGTH_SHORT).show()
-        }
+    // Trước đây hàm này ghi trực tiếp TITLE/ARTIST/DISPLAY_NAME vào MediaStore —
+    // nhưng đổi DISPLAY_NAME khiến Android đổi tên file vật lý và kích hoạt quét lại
+    // media ngay sau đó, quét lại sẽ đọc thẻ ID3 gốc trong file và GHI ĐÈ TITLE/ARTIST
+    // vừa sửa, nên tên hiển thị luôn quay về như cũ dù lưu không báo lỗi gì. Giải pháp:
+    // lưu tên tùy chỉnh cục bộ trong app (giống cách lưu ảnh bìa tùy chỉnh) và áp đè khi
+    // hiển thị — không đụng vào file gốc nên không bị quét lại ghi đè, và cũng không cần
+    // xin quyền chỉnh sửa file của app khác (RecoverableSecurityException).
+    private fun applyMusicEdits(edit: PendingMusicEdit) {
+        MusicCoverStore.saveCustomTitleArtist(requireContext(), edit.songUri, edit.newTitle, edit.newArtist)
+        MusicCoverStore.saveCoverFromPickedUri(requireContext(), edit.songUri, edit.coverUri)
+        // Ảnh bìa cũ trong cache đã lỗi thời sau khi sửa — bỏ để lần bind tới đọc lại.
+        albumArtCache.remove(edit.songUri.toString())
+        Toast.makeText(requireContext(), "Đã cập nhật bài hát", Toast.LENGTH_SHORT).show()
+        exitSelectionMode()
+        refreshSongs()
     }
 
     private fun updateCoverPreview(imageView: ImageView, uri: Uri?) {
@@ -580,109 +553,19 @@ class MusicFragment : Fragment() {
         }
     }
 
-    private fun getCurrentDisplayName(songUri: Uri): String {
-        val projection = arrayOf(MediaStore.Audio.Media.DISPLAY_NAME)
-        requireContext().contentResolver.query(songUri, projection, null, null, null)?.use { cursor ->
-            if (cursor.moveToFirst()) {
-                return cursor.getString(0) ?: ""
-            }
-        }
-        return ""
-    }
-
-    private fun buildDisplayName(newTitle: String, currentDisplayName: String): String {
-        val extension = currentDisplayName.substringAfterLast(".", "")
-        if (extension.isEmpty()) return newTitle
-        if (newTitle.endsWith(".$extension", true)) return newTitle
-        return "$newTitle.$extension"
-    }
-
-    private fun saveCustomCoverForSong(songUri: Uri, coverUri: Uri?) {
-        val prefs = requireContext().getSharedPreferences(MUSIC_EDIT_PREFS, Context.MODE_PRIVATE)
-        val key = songUri.toString()
-        prefs.edit().apply {
-            val oldValue = prefs.getString(key, null)
-            if (coverUri == null) {
-                oldValue?.let { deleteInternalCoverIfNeeded(it) }
-                remove(key)
-            } else {
-                val persistedPath = copyCoverToInternalStorage(coverUri, songUri)
-                if (persistedPath != null) {
-                    if (oldValue != null && oldValue != persistedPath) {
-                        deleteInternalCoverIfNeeded(oldValue)
-                    }
-                    putString(key, persistedPath)
-                } else {
-                    putString(key, coverUri.toString())
-                }
-            }
-        }.apply()
-    }
-
-    private fun getCustomCoverForSong(context: Context, songUri: Uri): Uri? {
-        val prefs = context.getSharedPreferences(MUSIC_EDIT_PREFS, Context.MODE_PRIVATE)
-        val value = prefs.getString(songUri.toString(), null) ?: return null
-        return if (value.startsWith("/")) {
-            Uri.fromFile(java.io.File(value))
-        } else {
-            Uri.parse(value)
-        }
-    }
-
-    private fun copyCoverToInternalStorage(sourceUri: Uri, songUri: Uri): String? {
-        return try {
-            val coversDir = java.io.File(requireContext().filesDir, "music_covers")
-            if (!coversDir.exists()) coversDir.mkdirs()
-            val fileName = "${songUri.toString().hashCode()}_cover.jpg"
-            val outFile = java.io.File(coversDir, fileName)
-            requireContext().contentResolver.openInputStream(sourceUri)?.use { input ->
-                java.io.FileOutputStream(outFile).use { output ->
-                    input.copyTo(output)
-                }
-            } ?: return null
-            outFile.absolutePath
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    private fun deleteInternalCoverIfNeeded(value: String) {
-        if (!value.startsWith("/")) return
-        runCatching {
-            val file = java.io.File(value)
-            if (file.exists()) file.delete()
-        }
-    }
-
-    private fun decodeBitmapFromUri(context: Context, uri: Uri): android.graphics.Bitmap? {
-        return try {
-            when (uri.scheme) {
-                "file" -> {
-                    val path = uri.path ?: return null
-                    android.graphics.BitmapFactory.decodeFile(path)
-                }
-                else -> {
-                    context.contentResolver.openInputStream(uri)?.use {
-                        android.graphics.BitmapFactory.decodeStream(it)
-                    }
-                }
-            }
-        } catch (_: Exception) {
-            null
-        }
-    }
-
     private fun refreshSongs() {
         val context = requireContext()
         val rv = view?.findViewById<RecyclerView>(R.id.rvSongs) ?: return
         Thread {
             val loaded = loadSongs(context)
             rv.post {
+                if (!isAdded) return@post
                 fullSongsList.clear()
                 fullSongsList.addAll(loaded)
-                updateSongs(loaded)
+                refreshVisibleSongs()
                 tvCount.text = "${songs.size} bài hát"
                 tvCount.visibility = View.VISIBLE
+                swipeRefresh.isRefreshing = false
             }
         }.start()
     }
@@ -690,12 +573,30 @@ class MusicFragment : Fragment() {
     override fun onResume() {
         super.onResume()
         // Lấy lại quyền nhận sự kiện "phát xong bài" — nếu người dùng vừa đóng
-        // MusicPlayerActivity thì service đang giữ listener của activity đó.
+        // MusicPlayerActivity (1 Activity riêng, không phải overlay) thì service
+        // đang giữ listener của activity đó.
         attachCompletionListener()
         syncMiniPlayerWithService()
         adapter.notifyDataSetChanged()
+        refreshAfterReturn()
+    }
+
+    // Gọi từ MainActivity khi người dùng vừa đóng 1 màn hình đè lên fragmentContainer
+    // (Cài đặt, Jamendo, PlaylistDetail...) và quay lại tab này — onResume() KHÔNG tự
+    // chạy trong trường hợp đó vì tab này chưa từng bị pause (xem OnReturnFromOverlay
+    // trong MainActivity.kt).
+    override fun onReturnFromOverlay() {
+        refreshAfterReturn()
+    }
+
+    private fun refreshAfterReturn() {
         // Playlist có thể vừa được sửa (đổi tên/thêm-xóa bài) ở PlaylistDetailFragment.
         reloadPlaylists()
+        // Có thể vừa tải bài mới từ Jamendo hoặc nhập từ Drive — tải lại để bài mới
+        // hiện ra ngay, không phải chờ người dùng tự kéo-để-làm-mới.
+        refreshSongs()
+        // Có thể vừa đổi trong Cài đặt — ẩn/hiện lại nút ngay khi quay lại tab.
+        btnFreeMusic.visibility = if (SettingsManager.isFreeMusicEnabled(requireContext())) View.VISIBLE else View.GONE
     }
 
     private fun reloadPlaylists() {
@@ -728,6 +629,18 @@ class MusicFragment : Fragment() {
                 R.anim.fade_in, R.anim.slide_down
             )
             .replace(R.id.fragmentContainer, fragment)
+            .addToBackStack(null)
+            .commit()
+        requireActivity().findViewById<View>(R.id.fragmentContainer).visibility = View.VISIBLE
+    }
+
+    private fun openFreeMusicBrowser() {
+        parentFragmentManager.beginTransaction()
+            .setCustomAnimations(
+                R.anim.slide_up, R.anim.fade_out,
+                R.anim.fade_in, R.anim.slide_down
+            )
+            .replace(R.id.fragmentContainer, JamendoFragment())
             .addToBackStack(null)
             .commit()
         requireActivity().findViewById<View>(R.id.fragmentContainer).visibility = View.VISIBLE
@@ -818,12 +731,30 @@ class MusicFragment : Fragment() {
         return "%d:%02d".format(minutes, seconds)
     }
 
+    private var currentQuery = ""
+
     private fun filterMusic(query: String) {
+        currentQuery = query
+        refreshVisibleSongs()
+    }
+
+    // Áp cả sắp xếp (currentSortMode) lẫn tìm kiếm (currentQuery) cùng lúc từ
+    // fullSongsList — trước đây applySortMode()/filterMusic() mỗi hàm tự lọc/sắp xếp
+    // riêng từ fullSongsList nên đổi cái này sẽ vô tình xóa mất tác dụng của cái kia
+    // (đổi sắp xếp làm mất từ khóa tìm kiếm, và ngược lại).
+    private fun refreshVisibleSongs() {
         val currentSong = if (currentIndex in songs.indices) songs[currentIndex] else null
-        val filtered = if (query.isEmpty()) fullSongsList
-        else fullSongsList.filter {
-            it.title.contains(query, ignoreCase = true) ||
-                    it.artist.contains(query, ignoreCase = true)
+        val sorted = when (currentSortMode) {
+            0 -> fullSongsList.sortedBy { it.title.lowercase() }
+            1 -> fullSongsList.sortedBy { it.artist.lowercase() }
+            2 -> fullSongsList.sortedBy { it.duration }
+            3 -> fullSongsList.sortedByDescending { it.id }
+            else -> fullSongsList
+        }
+        val filtered = if (currentQuery.isEmpty()) sorted
+        else sorted.filter {
+            it.title.contains(currentQuery, ignoreCase = true) ||
+                    it.artist.contains(currentQuery, ignoreCase = true)
         }
         updateSongs(filtered)
         // Cập nhật lại currentIndex theo danh sách mới
@@ -841,6 +772,7 @@ class MusicFragment : Fragment() {
             MediaStore.Audio.Media.DURATION
         )
         val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0"
+        val trashedUris = TrashManager.trashedUriSet(context)
         context.contentResolver.query(
             collection, projection, selection, null,
             "${MediaStore.Audio.Media.TITLE} ASC"
@@ -852,16 +784,49 @@ class MusicFragment : Fragment() {
             while (cursor.moveToNext()) {
                 val id  = cursor.getLong(idCol)
                 val uri = ContentUris.withAppendedId(collection, id)
+                if (uri.toString() in trashedUris) continue
+                // Áp tên/ca sĩ tùy chỉnh đã lưu (nếu có) — xem giải thích ở applyMusicEdits()
+                // vì sao không ghi thẳng vào MediaStore.
+                val title = MusicCoverStore.getCustomTitle(context, uri) ?: cursor.getString(titleCol)
+                val artist = MusicCoverStore.getCustomArtist(context, uri) ?: cursor.getString(artistCol)
                 result.add(Song(
                     id,
-                    cursor.getString(titleCol),
-                    cursor.getString(artistCol),
+                    title,
+                    artist,
                     uri,
                     cursor.getLong(durationCol)
                 ))
             }
         }
         return result
+    }
+
+    // Mở màn hình phát nhạc đầy đủ cho bài đang phát trong service (bấm vào mini-player).
+    // Dùng musicService.getCurrentSongUri()/Title/Artist thay vì songs[currentIndex] vì
+    // danh sách hiển thị có thể đang bị lọc (tìm kiếm) và không khớp chỉ số nữa.
+    private fun openFullPlayer() {
+        val svc = musicService
+        val uri = svc?.getCurrentSongUri()
+        if (svc == null || uri == null) {
+            Toast.makeText(requireContext(), "Chưa có bài hát nào đang phát", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val title = svc.getCurrentTitle()
+        val artist = svc.getCurrentArtist()
+        val index = fullSongsList.indexOfFirst { it.uri == uri }.coerceAtLeast(0)
+        val playlistForIntent = ArrayList(fullSongsList.map {
+            MusicPlayerActivity.SongInfo(it.uri.toString(), it.title, it.artist)
+        })
+
+        val intent = Intent(requireContext(), MusicPlayerActivity::class.java).apply {
+            putExtra(MusicPlayerActivity.EXTRA_SONG_URI, uri.toString())
+            putExtra(MusicPlayerActivity.EXTRA_SONG_TITLE, title)
+            putExtra(MusicPlayerActivity.EXTRA_SONG_ARTIST, artist)
+            putExtra(MusicPlayerActivity.EXTRA_CURRENT_INDEX, index)
+            putExtra(MusicPlayerActivity.EXTRA_PLAYLIST, playlistForIntent)
+            putExtra(MusicPlayerActivity.EXTRA_RESUME_ONLY, true)
+        }
+        startActivity(intent)
     }
 
     private fun playSong(index: Int) {
@@ -891,18 +856,10 @@ class MusicFragment : Fragment() {
         startActivity(intent)
     }
 
-    private fun playNext() {
+    private fun playPreviousInBackground() {
         if (songs.isEmpty()) return
-        if (isShuffle) {
-            val next = (0 until songs.size).random()
-            playSong(next)
-        } else {
-            if (currentIndex < songs.size - 1) {
-                playSong(currentIndex + 1)
-            } else if (repeatMode == 1) {
-                playSong(0)
-            }
-        }
+        val prevIndex = if (currentIndex - 1 < 0) songs.size - 1 else currentIndex - 1
+        playSongInService(prevIndex)
     }
 
     // Giống playSong() nhưng chỉ cập nhật mini-player và ra lệnh cho service phát —
@@ -1104,6 +1061,7 @@ class MusicFragment : Fragment() {
             // ✅ Giữ lâu → vào chế độ chọn
             holder.itemView.setOnLongClickListener {
                 if (!isSelectionMode) {
+                    holder.itemView.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
                     enterSelectionMode()
                     song.isSelected = true
                     selectedCount = 1
@@ -1145,16 +1103,16 @@ class MusicFragment : Fragment() {
         val ctx = context?.applicationContext ?: return
         Thread {
             try {
-                val customCover = getCustomCoverForSong(ctx, uri)
+                val customCover = MusicCoverStore.getCoverUri(ctx, uri)
                 if (customCover != null) {
-                    val customBitmap = decodeBitmapFromUri(ctx, customCover)
+                    val customBitmap = MusicCoverStore.decodeBitmapFromUri(ctx, customCover)
                     if (customBitmap != null) {
                         albumArtCache.put(targetTag, customBitmap)
                         // ImageView.post() an toàn ngay cả khi view đã bị detach,
                         // không giống requireActivity() có thể crash.
                         imageView.post {
                             if (imageView.tag == targetTag) {
-                                imageView.setImageBitmap(customBitmap)
+                                fadeInBitmap(imageView, customBitmap)
                             }
                         }
                         return@Thread
@@ -1178,7 +1136,7 @@ class MusicFragment : Fragment() {
                 imageView.post {
                     if (imageView.tag != targetTag) return@post
                     if (bitmap != null) {
-                        imageView.setImageBitmap(bitmap)
+                        fadeInBitmap(imageView, bitmap)
                     } else {
                         imageView.setImageResource(android.R.drawable.ic_menu_gallery)
                     }
@@ -1191,5 +1149,13 @@ class MusicFragment : Fragment() {
                 }
             }
         }.start()
+    }
+
+    // Ảnh bìa vừa giải mã xong (không phải lấy từ cache) thì mờ-dần-hiện thay vì hiện
+    // đột ngột — chỉ áp dụng cho lần đầu tải, cache hit vẫn hiện ngay để cuộn mượt.
+    private fun fadeInBitmap(imageView: ImageView, bitmap: Bitmap) {
+        imageView.alpha = 0f
+        imageView.setImageBitmap(bitmap)
+        imageView.animate().alpha(1f).setDuration(200).start()
     }
 }

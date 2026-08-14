@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- "Emphasized Accelerate" của Material Design 3 — dùng cho màn hình đang thoát ra,
+     bắt đầu chậm rồi lao nhanh, cặp đôi tự nhiên với emphasized_decelerate lúc vào. -->
+<pathInterpolator xmlns:android="http://schemas.android.com/apk/res/android"
+    android:controlX1="0.3" android:controlY1="0.0"
+    android:controlX2="0.8" android:controlY2="0.15"/>

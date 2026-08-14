@@ -64,6 +64,15 @@
             android:contentDescription="Yêu thích" />
 
         <ImageView
+            android:id="@+id/btnInfoPhoto"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:padding="10dp"
+            android:layout_marginHorizontal="20dp"
+            android:src="@android:drawable/ic_menu_info_details"
+            android:contentDescription="Chi tiết tệp" />
+
+        <ImageView
             android:id="@+id/btnDeletePhoto"
             android:layout_width="48dp"
             android:layout_height="48dp"

@@ -1,11 +1,13 @@
 package com.example.musicalbum
 
+import android.app.Activity
 import android.app.DatePickerDialog
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
 import android.view.LayoutInflater
@@ -16,6 +18,8 @@ import android.widget.EditText
 import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.fragment.app.Fragment
 import androidx.recyclerview.widget.DiffUtil
@@ -23,10 +27,11 @@ import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.SimpleItemAnimator
 import com.bumptech.glide.Glide
+import com.bumptech.glide.load.resource.drawable.DrawableTransitionOptions
 import java.text.SimpleDateFormat
 import java.util.*
 
-class PhotosFragment : Fragment() {
+class PhotosFragment : Fragment(), OnReturnFromOverlay {
 
     sealed class MediaItem {
         data class Header(val date: String) : MediaItem()
@@ -41,14 +46,35 @@ class PhotosFragment : Fragment() {
     private val fullItems = mutableListOf<MediaItem>()
     private var isSelectionMode = false
     private var selectedCount = 0
+
+    // Android 11+ vẫn cần 1 lần xác nhận qua hộp thoại hệ thống của
+    // MediaStore.createTrashRequest — không có API xin quyền hàng loạt cho <11 nhưng
+    // đằng nào cũng không cần: chuyển vào thùng rác ở app này không đụng gì tới
+    // quyền ghi file, chỉ là app tự đánh dấu "ẩn" trong sổ sách riêng.
+    private var pendingTrashUris: List<Uri> = emptyList()
+
+    private val trashLauncher = registerForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            TrashManager.trash(requireContext(), pendingTrashUris, TrashManager.Kind.IMAGE)
+            Toast.makeText(requireContext(), "Đã chuyển ${pendingTrashUris.size} ảnh vào thùng rác", Toast.LENGTH_SHORT).show()
+            exitSelectionMode()
+            refreshPhotos()
+        } else {
+            Toast.makeText(requireContext(), "Đã hủy", Toast.LENGTH_SHORT).show()
+        }
+    }
     private lateinit var adapter: MediaAdapter
     private lateinit var recyclerView: RecyclerView
+    private lateinit var swipeRefresh: androidx.swiperefreshlayout.widget.SwipeRefreshLayout
     private lateinit var layoutSelectionBar: View
     private lateinit var tvSelectionCount: TextView
     private lateinit var btnSelectAll: TextView
     private lateinit var tvCount: TextView
     private lateinit var layoutCountBar: View
     private lateinit var btnDateFilter: TextView
+    private lateinit var btnFreeMedia: TextView
 
     override fun onCreateView(
         inflater: LayoutInflater, container: ViewGroup?,
@@ -56,12 +82,17 @@ class PhotosFragment : Fragment() {
     ): View {
         val view = inflater.inflate(R.layout.fragment_photos, container, false)
         recyclerView = view.findViewById(R.id.rvPhotos)
+        swipeRefresh = view.findViewById(R.id.swipeRefresh)
+        swipeRefresh.setColorSchemeResources(R.color.primary)
+        swipeRefresh.setOnRefreshListener { refreshPhotos() }
         layoutSelectionBar = view.findViewById(R.id.layoutSelectionBar)
         tvSelectionCount = view.findViewById(R.id.tvSelectionCount)
         btnSelectAll = view.findViewById(R.id.btnSelectAll)
         tvCount = view.findViewById(R.id.tvCount)
         layoutCountBar = view.findViewById(R.id.layoutCountBar)
         btnDateFilter = view.findViewById(R.id.btnDateFilter)
+        btnFreeMedia = view.findViewById(R.id.btnFreeMedia)
+        btnFreeMedia.setOnClickListener { openFreeMediaBrowser() }
 
         val layoutManager = GridLayoutManager(requireContext(), 3)
         layoutManager.spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
@@ -98,19 +129,16 @@ class PhotosFragment : Fragment() {
             exitSelectionMode()
         }
 
-        // Xóa ảnh đã chọn
+        // Chuyển ảnh đã chọn vào thùng rác — có thể khôi phục trong 30 ngày nên
+        // không cần hộp thoại xác nhận riêng của app nữa (Android 11+ đã tự hỏi qua
+        // hộp thoại hệ thống của createTrashRequest).
         view.findViewById<TextView>(R.id.btnDeletePhoto).setOnClickListener {
             val selected = items.filterIsInstance<MediaItem.Media>().filter { it.isSelected }.map { it.uri }
             if (selected.isEmpty()) {
                 Toast.makeText(requireContext(), "Chưa chọn ảnh nào!", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
-            AlertDialog.Builder(requireContext())
-                .setTitle("Xóa ảnh")
-                .setMessage("Bạn có chắc muốn xóa ${selected.size} ảnh?")
-                .setPositiveButton("Xóa") { _, _ -> deleteSelectedPhotos(selected) }
-                .setNegativeButton("Hủy", null)
-                .show()
+            trashSelectedPhotos(selected)
         }
 
         // Sửa tên ảnh (chỉ 1 ảnh)
@@ -121,6 +149,20 @@ class PhotosFragment : Fragment() {
                 return@setOnClickListener
             }
             showRenameDialog(selected.first().uri)
+        }
+
+        // Sao lưu ảnh đã chọn lên Google Drive
+        view.findViewById<TextView>(R.id.btnBackupPhoto).setOnClickListener {
+            val selected = items.filterIsInstance<MediaItem.Media>().filter { it.isSelected }.map { it.uri }
+            if (selected.isEmpty()) {
+                Toast.makeText(requireContext(), "Chưa chọn ảnh nào!", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            DriveBackupHelper.backupUris(requireActivity(), selected) { successCount ->
+                if (!isAdded) return@backupUris
+                Toast.makeText(requireContext(), "Đã sao lưu $successCount/${selected.size} ảnh lên Drive", Toast.LENGTH_LONG).show()
+                exitSelectionMode()
+            }
         }
 
         // Hủy chọn
@@ -180,26 +222,37 @@ class PhotosFragment : Fragment() {
         btnDateFilter.setOnClickListener { showDatePicker() }
     }
 
-    private fun deleteSelectedPhotos(uris: List<Uri>) {
-        val resolver = requireContext().contentResolver
-        var count = 0
-        for (uri in uris) {
+    private fun trashSelectedPhotos(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             try {
-                val rows = resolver.delete(uri, null, null)
-                if (rows > 0) count++
-            } catch (_: Exception) {}
+                pendingTrashUris = uris
+                val pendingIntent = MediaStore.createTrashRequest(requireContext().contentResolver, uris, true)
+                trashLauncher.launch(IntentSenderRequest.Builder(pendingIntent.intentSender).build())
+            } catch (e: Exception) {
+                Toast.makeText(requireContext(), "Lỗi: ${e.message}", Toast.LENGTH_SHORT).show()
+            }
+        } else {
+            // Trước Android 11 không có API đánh dấu trashed ở tầng OS — chỉ cần app
+            // tự ghi sổ, không đụng tới quyền ghi file nên không cần xin phép gì cả.
+            TrashManager.trash(requireContext(), uris, TrashManager.Kind.IMAGE)
+            Toast.makeText(requireContext(), "Đã chuyển ${uris.size} ảnh vào thùng rác", Toast.LENGTH_SHORT).show()
+            exitSelectionMode()
+            refreshPhotos()
         }
-        Toast.makeText(requireContext(), "Đã xóa $count ảnh", Toast.LENGTH_SHORT).show()
-        exitSelectionMode()
-        refreshPhotos()
     }
 
     private fun showRenameDialog(uri: Uri) {
+        // Điền sẵn tên hiện tại (bỏ đuôi file) thay vì để trống — trước đây người
+        // dùng phải gõ lại toàn bộ tên từ đầu mỗi lần sửa tên, dễ gõ nhầm/thiếu.
+        val currentName = getCurrentDisplayName(uri)
+        val nameWithoutExt = currentName.substringBeforeLast(".", currentName)
         val et = EditText(requireContext()).apply {
             hint = "Nhập tên mới"
+            setText(nameWithoutExt)
             setPadding(60, 40, 60, 40)
         }
-        AlertDialog.Builder(requireContext())
+        val dialog = AlertDialog.Builder(requireContext())
             .setTitle("Sửa tên ảnh")
             .setView(et)
             .setPositiveButton("Lưu") { _, _ ->
@@ -211,14 +264,25 @@ class PhotosFragment : Fragment() {
                 renameMedia(uri, newName)
             }
             .setNegativeButton("Hủy", null)
-            .show()
+            .create()
+        // Tự bật bàn phím + bôi đen sẵn tên cũ để gõ đè nhanh, hoặc chạm để sửa 1 phần.
+        dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
+        dialog.show()
+        et.requestFocus()
+        et.setSelection(0, et.text.length)
     }
 
     private fun renameMedia(uri: Uri, newName: String) {
         try {
-            val values = ContentValues().apply { put(MediaStore.Images.Media.DISPLAY_NAME, newName) }
-            requireContext().contentResolver.update(uri, values, null, null)
-            Toast.makeText(requireContext(), "Đã đổi tên thành $newName", Toast.LENGTH_SHORT).show()
+            val currentDisplayName = getCurrentDisplayName(uri)
+            val updatedDisplayName = buildDisplayName(newName, currentDisplayName)
+            val values = ContentValues().apply { put(MediaStore.Images.Media.DISPLAY_NAME, updatedDisplayName) }
+            val rows = requireContext().contentResolver.update(uri, values, null, null)
+            if (rows > 0) {
+                Toast.makeText(requireContext(), "Đã đổi tên thành $updatedDisplayName", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(requireContext(), "Không thể đổi tên", Toast.LENGTH_SHORT).show()
+            }
         } catch (e: Exception) {
             Toast.makeText(requireContext(), "Lỗi đổi tên: ${e.message}", Toast.LENGTH_SHORT).show()
         }
@@ -226,35 +290,72 @@ class PhotosFragment : Fragment() {
         refreshPhotos()
     }
 
+    private fun getCurrentDisplayName(uri: Uri): String {
+        val projection = arrayOf(MediaStore.Images.Media.DISPLAY_NAME)
+        requireContext().contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) return cursor.getString(0) ?: ""
+        }
+        return ""
+    }
+
+    // Giữ nguyên đuôi file gốc — nếu không, ảnh "beach.jpg" đổi tên thành "beach" sẽ
+    // mất đuôi .jpg và có thể không mở lại được đúng cách ở các app khác.
+    private fun buildDisplayName(newName: String, currentDisplayName: String): String {
+        val extension = currentDisplayName.substringAfterLast(".", "")
+        if (extension.isEmpty()) return newName
+        if (newName.endsWith(".$extension", true)) return newName
+        return "$newName.$extension"
+    }
+
     private fun refreshPhotos() {
         val context = requireContext()
         Thread {
             val loaded = loadPhotos(context)
             recyclerView.post {
+                if (!isAdded) return@post
                 fullItems.clear()
                 fullItems.addAll(loaded)
                 updateItems(loaded)
                 val photoCount = items.filterIsInstance<MediaItem.Media>().size
                 tvCount.text = "$photoCount ảnh"
                 layoutCountBar.visibility = View.VISIBLE
+                swipeRefresh.isRefreshing = false
             }
         }.start()
     }
 
     override fun onResume() {
         super.onResume()
-        val context = requireContext()
-        Thread {
-            val loaded = loadPhotos(context)
-            recyclerView.post {
-                fullItems.clear()
-                fullItems.addAll(loaded)
-                updateItems(loaded)
-                val photoCount = items.filterIsInstance<MediaItem.Media>().size
-                tvCount.text = "$photoCount ảnh"
-                layoutCountBar.visibility = View.VISIBLE
-            }
-        }.start()
+        refreshAfterReturn()
+    }
+
+    // Gọi từ MainActivity khi người dùng vừa đóng 1 màn hình đè lên fragmentContainer
+    // (Cài đặt, Pixabay...) và quay lại tab này — onResume() KHÔNG tự chạy trong trường
+    // hợp đó vì tab này chưa từng bị pause (xem OnReturnFromOverlay trong MainActivity.kt).
+    override fun onReturnFromOverlay() {
+        refreshAfterReturn()
+    }
+
+    private fun refreshAfterReturn() {
+        // Có thể vừa tải ảnh/video mới từ Pixabay hoặc nhập từ Drive.
+        refreshPhotos()
+        applySettings()
+    }
+
+    private fun applySettings() {
+        btnFreeMedia.visibility = if (SettingsManager.isFreeMediaEnabled(requireContext())) View.VISIBLE else View.GONE
+    }
+
+    private fun openFreeMediaBrowser() {
+        parentFragmentManager.beginTransaction()
+            .setCustomAnimations(
+                R.anim.slide_up, R.anim.fade_out,
+                R.anim.fade_in, R.anim.slide_down
+            )
+            .replace(R.id.fragmentContainer, PixabayFragment.newInstance(PixabayManager.MediaType.IMAGE))
+            .addToBackStack(null)
+            .commit()
+        requireActivity().findViewById<View>(R.id.fragmentContainer).visibility = View.VISIBLE
     }
 
     // Cập nhật danh sách bằng DiffUtil thay vì notifyDataSetChanged() — tránh việc
@@ -285,6 +386,7 @@ class PhotosFragment : Fragment() {
         val result = mutableListOf<MediaItem>()
         val mediaMap = mutableMapOf<String, MutableList<MediaItem.Media>>()
         val dateFormat = SimpleDateFormat("dd/MM/yyyy", Locale.getDefault())
+        val trashedUris = TrashManager.trashedUriSet(context)
 
         val imageCollection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
         val imageProjection = arrayOf(
@@ -301,8 +403,9 @@ class PhotosFragment : Fragment() {
                 val dateCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_ADDED)
                 while (cursor.moveToNext()) {
                     val id = cursor.getLong(idCol)
-                    val date = dateFormat.format(Date(cursor.getLong(dateCol) * 1000))
                     val uri = ContentUris.withAppendedId(imageCollection, id)
+                    if (uri.toString() in trashedUris) continue
+                    val date = dateFormat.format(Date(cursor.getLong(dateCol) * 1000))
                     mediaMap.getOrPut(date) { mutableListOf() }
                         .add(MediaItem.Media(uri, false))
                 }
@@ -408,6 +511,7 @@ class PhotosFragment : Fragment() {
                     Glide.with(h.itemView)
                         .load(item.uri)
                         .centerCrop()
+                        .transition(DrawableTransitionOptions.withCrossFade(200))
                         .into(h.imgThumb)
 
                     h.iconVideo.visibility = View.GONE
@@ -456,6 +560,7 @@ class PhotosFragment : Fragment() {
                     // Giữ lâu → vào chế độ chọn
                     h.itemView.setOnLongClickListener {
                         if (!isSelectionMode) {
+                            h.itemView.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
                             enterSelectionMode()
                             item.isSelected = true
                             selectedCount = 1

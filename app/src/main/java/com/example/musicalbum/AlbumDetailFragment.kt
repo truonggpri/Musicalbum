@@ -15,6 +15,7 @@ import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.SimpleItemAnimator
 import com.bumptech.glide.Glide
+import com.bumptech.glide.load.resource.drawable.DrawableTransitionOptions
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -75,8 +76,13 @@ class AlbumDetailFragment : Fragment() {
 
     // Sửa hàm loadMedia thêm tham số:
     private fun loadMedia(albumId: Long, isVideoOnly: Boolean) {
+        // Cùng lý do như AlbumsFragment.loadAlbums() — tránh nhân đôi khi View bị
+        // tạo lại trên cùng 1 Fragment instance.
+        items.clear()
+
         val dateFormat = SimpleDateFormat("dd/MM/yyyy", Locale.getDefault())
         val mediaMap = mutableMapOf<String, MutableList<MediaItem.Media>>()
+        val trashedUris = TrashManager.trashedUriSet(requireContext())
 
         // Chỉ load ảnh nếu KHÔNG phải album video thuần
         if (!isVideoOnly) {
@@ -95,6 +101,7 @@ class AlbumDetailFragment : Fragment() {
                 val dateCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_ADDED)
                 while (cursor.moveToNext()) {
                     val uri  = ContentUris.withAppendedId(imageCollection, cursor.getLong(idCol))
+                    if (uri.toString() in trashedUris) continue
                     val date = dateFormat.format(Date(cursor.getLong(dateCol) * 1000))
                     mediaMap.getOrPut(date) { mutableListOf() }
                         .add(MediaItem.Media(uri, false))
@@ -120,6 +127,7 @@ class AlbumDetailFragment : Fragment() {
             val durCol  = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
             while (cursor.moveToNext()) {
                 val uri  = ContentUris.withAppendedId(videoCollection, cursor.getLong(idCol))
+                if (uri.toString() in trashedUris) continue
                 val date = dateFormat.format(Date(cursor.getLong(dateCol) * 1000))
                 mediaMap.getOrPut(date) { mutableListOf() }
                     .add(MediaItem.Media(uri, true, cursor.getLong(durCol)))
@@ -196,6 +204,7 @@ class AlbumDetailFragment : Fragment() {
                     Glide.with(h.itemView)
                         .load(item.uri)
                         .centerCrop()
+                        .transition(DrawableTransitionOptions.withCrossFade(200))
                         .into(h.imgThumb)
 
                     if (item.isVideo) {
@@ -209,9 +218,8 @@ class AlbumDetailFragment : Fragment() {
 
                     h.itemView.setOnClickListener {
                         if (item.isVideo) {
-                            val intent = Intent(Intent.ACTION_VIEW)
-                            intent.setDataAndType(item.uri, "video/*")
-                            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            val intent = Intent(requireContext(), VideoPlayerActivity::class.java)
+                            intent.data = item.uri
                             startActivity(intent)
                         } else {
                             val intent = Intent(requireContext(), PhotoViewActivity::class.java)

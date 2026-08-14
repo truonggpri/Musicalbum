@@ -1,7 +1,6 @@
 package com.example.musicalbum
 
 import android.app.PendingIntent
-import android.app.RecoverableSecurityException
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -22,6 +21,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.widget.ViewPager2
 import com.bumptech.glide.Glide
+import com.bumptech.glide.load.resource.drawable.DrawableTransitionOptions
 import com.github.chrisbanes.photoview.PhotoView
 import java.text.SimpleDateFormat
 import java.util.*
@@ -38,6 +38,7 @@ class PhotoViewActivity : AppCompatActivity() {
     private lateinit var btnFav: ImageView
     private lateinit var btnDelete: ImageView
     private lateinit var btnSlideshow: ImageView
+    private lateinit var btnInfo: ImageView
     private val photoList = mutableListOf<Uri>()
     private lateinit var adapter: PhotoPagerAdapter
     private var isSlideshowRunning = false
@@ -53,8 +54,11 @@ class PhotoViewActivity : AppCompatActivity() {
         }
     }
 
-    private val deleteLauncher = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+    private var pendingTrashUri: Uri? = null
+
+    private val trashLauncher = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
         if (result.resultCode == RESULT_OK) {
+            pendingTrashUri?.let { TrashManager.trash(this, listOf(it), TrashManager.Kind.IMAGE) }
             removeCurrentPhotoFromList()
         }
     }
@@ -70,6 +74,7 @@ class PhotoViewActivity : AppCompatActivity() {
         btnFav = findViewById(R.id.btnFavPhoto)
         btnDelete = findViewById(R.id.btnDeletePhoto)
         btnSlideshow = findViewById(R.id.btnSlideshow)
+        btnInfo = findViewById(R.id.btnInfoPhoto)
 
         val currentUri = intent.data ?: return
 
@@ -120,11 +125,15 @@ class PhotoViewActivity : AppCompatActivity() {
         }
 
         btnDelete.setOnClickListener {
-            confirmDelete()
+            trashPhoto()
         }
 
         btnSlideshow.setOnClickListener {
             if (isSlideshowRunning) stopSlideshow() else startSlideshow()
+        }
+
+        btnInfo.setOnClickListener {
+            MediaInfoHelper.showFileInfo(this, photoList[viewPager.currentItem], isVideo = false)
         }
     }
 
@@ -143,6 +152,7 @@ class PhotoViewActivity : AppCompatActivity() {
 
     private fun loadAllPhotos(selectedUri: Uri) {
         photoList.clear()
+        val trashedUris = TrashManager.trashedUriSet(this)
         val projection = arrayOf(MediaStore.Images.Media._ID)
         contentResolver.query(
             MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
@@ -152,7 +162,9 @@ class PhotoViewActivity : AppCompatActivity() {
             val idCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
             while (cursor.moveToNext()) {
                 val id = cursor.getLong(idCol)
-                photoList.add(Uri.withAppendedPath(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id.toString()))
+                val uri = Uri.withAppendedPath(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id.toString())
+                if (uri.toString() in trashedUris) continue
+                photoList.add(uri)
             }
         }
     }
@@ -175,37 +187,18 @@ class PhotoViewActivity : AppCompatActivity() {
         )
     }
 
-    private fun confirmDelete() {
-        AlertDialog.Builder(this)
-            .setTitle("Xóa ảnh")
-            .setMessage("Bạn có chắc chắn muốn xóa ảnh này vĩnh viễn khỏi thiết bị không?")
-            .setPositiveButton("Xóa") { _, _ -> deletePhoto() }
-            .setNegativeButton("Hủy", null)
-            .show()
-    }
-
-    private fun deletePhoto() {
+    // Không còn hộp thoại xác nhận riêng — chuyển vào thùng rác là thao tác có thể
+    // khôi phục, và Android 11+ đã tự hỏi qua hộp thoại hệ thống bên dưới rồi.
+    private fun trashPhoto() {
         val uri = photoList[viewPager.currentItem]
-        
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            // Android 11+ (API 30+)
-            val pendingIntent = MediaStore.createDeleteRequest(contentResolver, listOf(uri))
-            deleteLauncher.launch(IntentSenderRequest.Builder(pendingIntent.intentSender).build())
+            pendingTrashUri = uri
+            val pendingIntent = MediaStore.createTrashRequest(contentResolver, listOf(uri), true)
+            trashLauncher.launch(IntentSenderRequest.Builder(pendingIntent.intentSender).build())
         } else {
-            // Android 10 (API 29) và cũ hơn
-            try {
-                contentResolver.delete(uri, null, null)
-                removeCurrentPhotoFromList()
-            } catch (securityException: SecurityException) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    val recoverableSecurityException = securityException as? RecoverableSecurityException
-                        ?: throw securityException
-                    val intentSender = recoverableSecurityException.userAction.actionIntent.intentSender
-                    deleteLauncher.launch(IntentSenderRequest.Builder(intentSender).build())
-                } else {
-                    throw securityException
-                }
-            }
+            TrashManager.trash(this, listOf(uri), TrashManager.Kind.IMAGE)
+            removeCurrentPhotoFromList()
         }
     }
 
@@ -226,7 +219,7 @@ class PhotoViewActivity : AppCompatActivity() {
                     }
                 }
             }
-            Toast.makeText(this, "Đã xóa ảnh khỏi thiết bị", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Đã chuyển ảnh vào thùng rác", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -250,6 +243,7 @@ class PhotoViewActivity : AppCompatActivity() {
         override fun onBindViewHolder(holder: PhotoViewHolder, position: Int) {
             Glide.with(holder.itemView)
                 .load(uris[position])
+                .transition(DrawableTransitionOptions.withCrossFade(220))
                 .into(holder.photoView)
         }
 

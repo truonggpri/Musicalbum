@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Bấm hơi lún xuống rồi nảy lại — phản hồi chạm tinh tế cho các icon/nút hay
+     bấm nhất (toolbar, mini-player). Thuần thuộc tính GPU (scaleX/Y) nên rất nhẹ,
+     không ảnh hưởng tới độ mượt khi cuộn danh sách. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_pressed="true">
+        <set>
+            <objectAnimator
+                android:propertyName="scaleX"
+                android:valueTo="0.86"
+                android:valueType="floatType"
+                android:duration="100"/>
+            <objectAnimator
+                android:propertyName="scaleY"
+                android:valueTo="0.86"
+                android:valueType="floatType"
+                android:duration="100"/>
+        </set>
+    </item>
+    <item>
+        <set>
+            <objectAnimator
+                android:propertyName="scaleX"
+                android:valueTo="1.0"
+                android:valueType="floatType"
+                android:duration="150"
+                android:interpolator="@android:anim/overshoot_interpolator"/>
+            <objectAnimator
+                android:propertyName="scaleY"
+                android:valueTo="1.0"
+                android:valueType="floatType"
+                android:duration="150"
+                android:interpolator="@android:anim/overshoot_interpolator"/>
+        </set>
+    </item>
+</selector>

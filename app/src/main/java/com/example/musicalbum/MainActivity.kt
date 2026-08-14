@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.os.Environment
 import android.provider.Settings
 import android.view.View
+import android.widget.ImageView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
@@ -20,9 +21,20 @@ import androidx.viewpager2.widget.ViewPager2
 import com.google.android.material.tabs.TabLayout
 import com.google.android.material.tabs.TabLayoutMediator
 
+// Các Fragment trong ViewPager2 (Ảnh/Video/Nhạc...) không nhận onPause()/onResume() khi
+// một fragment khác (Cài đặt, Jamendo, Pixabay...) được mở đè lên qua fragmentContainer —
+// đó chỉ là 1 View phủ lên trên chứ không phải điều hướng rời khỏi tab, nên vòng đời
+// fragment bên dưới không bị ảnh hưởng. Fragment nào cần biết "người dùng vừa quay lại
+// tab này từ 1 màn hình đè lên" (vd. để áp dụng lại cài đặt vừa đổi) thì implement
+// interface này — MainActivity sẽ gọi khi back stack rỗng trở lại.
+interface OnReturnFromOverlay {
+    fun onReturnFromOverlay()
+}
+
 class MainActivity : AppCompatActivity() {
 
     private val PERMISSION_REQUEST = 100
+    private lateinit var viewPager: ViewPager2
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -35,11 +47,34 @@ class MainActivity : AppCompatActivity() {
             requestNeededPermissions()
         }
 
+        findViewById<ImageView>(R.id.btnTrash).setOnClickListener {
+            openTrash()
+        }
+
+        findViewById<ImageView>(R.id.btnSearch).setOnClickListener {
+            openSearch()
+        }
+
+        findViewById<ImageView>(R.id.btnDrive).setOnClickListener {
+            openDrive()
+        }
+
+        findViewById<ImageView>(R.id.btnSettings).setOnClickListener {
+            openSettings()
+        }
+
         // Back stack listener
         supportFragmentManager.addOnBackStackChangedListener {
             val container = findViewById<View>(R.id.fragmentContainer)
-            container.visibility = if (supportFragmentManager.backStackEntryCount > 0)
-                View.VISIBLE else View.GONE
+            val backToTabs = supportFragmentManager.backStackEntryCount == 0
+            container.visibility = if (backToTabs) View.GONE else View.VISIBLE
+            if (backToTabs && ::viewPager.isInitialized) {
+                // Vừa đóng 1 màn hình đè lên (Cài đặt, Jamendo, Pixabay...) và quay lại
+                // tab hiện tại — fragment của tab đó KHÔNG tự onResume() vì nó chưa bao
+                // giờ bị pause (fragmentContainer chỉ là 1 View phủ lên trên).
+                val current = supportFragmentManager.findFragmentByTag("f${viewPager.currentItem}")
+                (current as? OnReturnFromOverlay)?.onReturnFromOverlay()
+            }
         }
 
         // Xử lý nút Back thay cho onBackPressed() deprecated
@@ -53,6 +88,60 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         })
+    }
+
+    private fun openTrash() {
+        val container = findViewById<View>(R.id.fragmentContainer)
+        container.visibility = View.VISIBLE
+        supportFragmentManager.beginTransaction()
+            .setCustomAnimations(
+                R.anim.slide_up, R.anim.fade_out,
+                R.anim.fade_in, R.anim.slide_down
+            )
+            .replace(R.id.fragmentContainer, TrashFragment())
+            .addToBackStack(null)
+            .commit()
+    }
+
+    private fun openSearch() {
+        val container = findViewById<View>(R.id.fragmentContainer)
+        container.visibility = View.VISIBLE
+        supportFragmentManager.beginTransaction()
+            .setCustomAnimations(
+                R.anim.slide_up, R.anim.fade_out,
+                R.anim.fade_in, R.anim.slide_down
+            )
+            .replace(R.id.fragmentContainer, SearchFragment())
+            .addToBackStack(null)
+            .commit()
+    }
+
+    // Không private — DriveBackupHelper cần mở màn Drive giúp người dùng đăng nhập
+    // khi họ bấm "Sao lưu" ở tab Ảnh/Video/Nhạc mà chưa kết nối Google Drive.
+    fun openDrive() {
+        val container = findViewById<View>(R.id.fragmentContainer)
+        container.visibility = View.VISIBLE
+        supportFragmentManager.beginTransaction()
+            .setCustomAnimations(
+                R.anim.slide_up, R.anim.fade_out,
+                R.anim.fade_in, R.anim.slide_down
+            )
+            .replace(R.id.fragmentContainer, DriveFragment())
+            .addToBackStack(null)
+            .commit()
+    }
+
+    private fun openSettings() {
+        val container = findViewById<View>(R.id.fragmentContainer)
+        container.visibility = View.VISIBLE
+        supportFragmentManager.beginTransaction()
+            .setCustomAnimations(
+                R.anim.slide_up, R.anim.fade_out,
+                R.anim.fade_in, R.anim.slide_down
+            )
+            .replace(R.id.fragmentContainer, SettingsFragment())
+            .addToBackStack(null)
+            .commit()
     }
 
     private fun hasPermissions(): Boolean {
@@ -114,7 +203,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupTabs() {
         val tabLayout = findViewById<TabLayout>(R.id.tabLayout)
-        val viewPager = findViewById<ViewPager2>(R.id.viewPager)
+        viewPager = findViewById(R.id.viewPager)
 
         val adapter = object : FragmentStateAdapter(this) {
             override fun getItemCount() = 5

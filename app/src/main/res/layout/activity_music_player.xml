@@ -30,6 +30,7 @@
             android:layout_marginStart="12dp"
             android:layout_marginTop="40dp"
             android:background="@drawable/ripple_circle"
+            android:stateListAnimator="@animator/btn_press_scale"
             android:src="@android:drawable/ic_menu_close_clear_cancel"
             app:tint="@color/text_secondary"
             app:layout_constraintStart_toStartOf="parent"
@@ -50,6 +51,21 @@
             app:layout_constraintTop_toTopOf="@id/btnBack"
             app:layout_constraintBottom_toBottomOf="@id/btnBack"/>
 
+        <!-- Đồng bộ ảnh bìa từ mạng -->
+        <ImageButton
+            android:id="@+id/btnSyncCover"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_marginEnd="4dp"
+            android:layout_marginTop="40dp"
+            android:background="@drawable/ripple_circle"
+            android:stateListAnimator="@animator/btn_press_scale"
+            android:src="@android:drawable/ic_popup_sync"
+            app:tint="@color/text_secondary"
+            android:contentDescription="Đồng bộ ảnh bìa"
+            app:layout_constraintEnd_toStartOf="@id/btnMenu"
+            app:layout_constraintTop_toTopOf="parent" />
+
         <!-- Menu button -->
         <ImageButton
             android:id="@+id/btnMenu"
@@ -58,6 +74,7 @@
             android:layout_marginEnd="12dp"
             android:layout_marginTop="40dp"
             android:background="@drawable/ripple_circle"
+            android:stateListAnimator="@animator/btn_press_scale"
             android:src="@android:drawable/ic_menu_more"
             app:tint="@color/text_secondary"
             app:layout_constraintEnd_toEndOf="parent"
@@ -215,6 +232,7 @@
                 android:layout_height="44dp"
                 android:layout_marginEnd="20dp"
                 android:background="@drawable/ripple_circle"
+                android:stateListAnimator="@animator/btn_press_scale"
                 android:src="@android:drawable/ic_menu_sort_by_size"
                 app:tint="@color/text_hint"
                 android:contentDescription="Shuffle" />
@@ -260,6 +278,7 @@
                 android:layout_width="44dp"
                 android:layout_height="44dp"
                 android:background="@drawable/ripple_circle"
+                android:stateListAnimator="@animator/btn_press_scale"
                 android:src="@android:drawable/ic_menu_revert"
                 app:tint="@color/text_hint"
                 android:contentDescription="Repeat" />
@@ -298,6 +317,7 @@
                 android:layout_height="44dp"
                 android:layout_weight="1"
                 android:background="@drawable/ripple_circle"
+                android:stateListAnimator="@animator/btn_press_scale"
                 android:src="@android:drawable/ic_menu_info_details"
                 app:tint="@color/text_secondary"
                 android:contentDescription="Lyrics" />
@@ -309,6 +329,7 @@
                 android:layout_height="44dp"
                 android:layout_weight="1"
                 android:background="@drawable/ripple_circle"
+                android:stateListAnimator="@animator/btn_press_scale"
                 android:src="@android:drawable/ic_menu_manage"
                 app:tint="@color/text_secondary"
                 android:contentDescription="Equalizer" />
@@ -320,6 +341,7 @@
                 android:layout_height="44dp"
                 android:layout_weight="1"
                 android:background="@drawable/ripple_circle"
+                android:stateListAnimator="@animator/btn_press_scale"
                 android:src="@android:drawable/ic_lock_idle_alarm"
                 app:tint="@color/text_secondary"
                 android:contentDescription="Sleep Timer" />
@@ -331,6 +353,7 @@
                 android:layout_height="44dp"
                 android:layout_weight="1"
                 android:background="@drawable/ripple_circle"
+                android:stateListAnimator="@animator/btn_press_scale"
                 android:src="@android:drawable/ic_menu_agenda"
                 app:tint="@color/text_secondary"
                 android:contentDescription="Queue" />
@@ -338,5 +361,122 @@
         </LinearLayout>
 
     </androidx.constraintlayout.widget.ConstraintLayout>
+
+    <!-- Gợi ý vuốt xem lời — chỉ hiện khi bài đang phát đã có lyrics đã lưu. -->
+    <ImageView
+        android:id="@+id/imgSwipeLyricsHint"
+        android:layout_width="26dp"
+        android:layout_height="26dp"
+        android:layout_gravity="start|center_vertical"
+        android:layout_marginStart="4dp"
+        android:src="@android:drawable/ic_media_rew"
+        android:alpha="0.35"
+        app:tint="@color/text_secondary"
+        android:visibility="gone"/>
+
+    <!-- Lyrics panel — vuốt sang phải từ màn hình chính để mở, vuốt trái hoặc bấm nút
+         mũi tên (hoặc back) để đóng. Chỉ mở được khi bài đang phát đã có lyrics đã lưu. -->
+    <FrameLayout
+        android:id="@+id/lyricsPanel"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone"
+        android:clickable="true"
+        android:focusable="true">
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@color/surface_dark"/>
+
+        <ImageView
+            android:id="@+id/imgLyricsBlurBackground"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:scaleType="centerCrop"
+            android:alpha="0.25"/>
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@drawable/bg_player_gradient"/>
+
+        <androidx.constraintlayout.widget.ConstraintLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent">
+
+            <ImageButton
+                android:id="@+id/btnLyricsClose"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_marginStart="12dp"
+                android:layout_marginTop="40dp"
+                android:background="@drawable/ripple_circle"
+                android:stateListAnimator="@animator/btn_press_scale"
+                android:src="@android:drawable/ic_media_rew"
+                app:tint="@color/text_secondary"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toTopOf="parent"/>
+
+            <TextView
+                android:id="@+id/tvLyricsPanelTitle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:layout_marginEnd="24dp"
+                android:ellipsize="end"
+                android:singleLine="true"
+                android:textColor="@color/text_primary"
+                android:textSize="16sp"
+                android:fontFamily="sans-serif-medium"
+                app:layout_constraintStart_toEndOf="@id/btnLyricsClose"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintTop_toTopOf="@id/btnLyricsClose"
+                app:layout_constraintBottom_toBottomOf="@id/btnLyricsClose"/>
+
+            <TextView
+                android:id="@+id/tvLyricsPanelArtist"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:layout_marginEnd="24dp"
+                android:ellipsize="end"
+                android:singleLine="true"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp"
+                app:layout_constraintStart_toEndOf="@id/btnLyricsClose"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintTop_toBottomOf="@id/tvLyricsPanelTitle"/>
+
+            <ScrollView
+                android:id="@+id/scrollLyricsPanel"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_marginTop="16dp"
+                android:paddingHorizontal="32dp"
+                android:clipToPadding="false"
+                android:scrollbars="none"
+                app:layout_constraintTop_toBottomOf="@id/tvLyricsPanelArtist"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintEnd_toEndOf="parent">
+
+                <TextView
+                    android:id="@+id/tvLyricsPanelContent"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:paddingTop="20dp"
+                    android:paddingBottom="80dp"
+                    android:textColor="@color/text_primary"
+                    android:textSize="19sp"
+                    android:lineSpacingExtra="10dp"
+                    android:fontFamily="sans-serif-medium"
+                    android:textAlignment="center"/>
+
+            </ScrollView>
+
+        </androidx.constraintlayout.widget.ConstraintLayout>
+
+    </FrameLayout>
 
 </FrameLayout>

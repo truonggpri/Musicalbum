@@ -1,11 +1,13 @@
 package com.example.musicalbum
 
+import android.app.Activity
 import android.app.DatePickerDialog
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
 import android.view.LayoutInflater
@@ -16,6 +18,8 @@ import android.widget.EditText
 import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.fragment.app.Fragment
 import androidx.recyclerview.widget.DiffUtil
@@ -23,10 +27,11 @@ import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.SimpleItemAnimator
 import com.bumptech.glide.Glide
+import com.bumptech.glide.load.resource.drawable.DrawableTransitionOptions
 import java.text.SimpleDateFormat
 import java.util.*
 
-class VideoFragment : Fragment() {
+class VideoFragment : Fragment(), OnReturnFromOverlay {
 
     sealed class VideoItem {
         data class Header(val date: String, val count: String) : VideoItem()
@@ -42,8 +47,24 @@ class VideoFragment : Fragment() {
     private var isSelectionMode = false
     private var selectedCount = 0
 
+    private var pendingTrashUris: List<Uri> = emptyList()
+
+    private val trashLauncher = registerForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            TrashManager.trash(requireContext(), pendingTrashUris, TrashManager.Kind.VIDEO)
+            Toast.makeText(requireContext(), "Đã chuyển ${pendingTrashUris.size} video vào thùng rác", Toast.LENGTH_SHORT).show()
+            exitSelectionMode()
+            refreshVideos()
+        } else {
+            Toast.makeText(requireContext(), "Đã hủy", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private lateinit var adapter: VideoAdapter
     private lateinit var recyclerView: RecyclerView
+    private lateinit var swipeRefresh: androidx.swiperefreshlayout.widget.SwipeRefreshLayout
     private lateinit var tvSelectionCount: TextView
     private lateinit var btnSelectAll: TextView
     private lateinit var layoutSelectionBar: View
@@ -65,6 +86,9 @@ class VideoFragment : Fragment() {
         btnDateFilter = view.findViewById(R.id.btnDateFilter)
 
         recyclerView = view.findViewById(R.id.rvVideos)
+        swipeRefresh = view.findViewById(R.id.swipeRefresh)
+        swipeRefresh.setColorSchemeResources(R.color.primary)
+        swipeRefresh.setOnRefreshListener { refreshVideos() }
         val layoutManager = GridLayoutManager(requireContext(), 3)
 
         layoutManager.spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
@@ -113,12 +137,7 @@ class VideoFragment : Fragment() {
                 Toast.makeText(requireContext(), "Chưa chọn video nào!", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
-            AlertDialog.Builder(requireContext())
-                .setTitle("Xóa video")
-                .setMessage("Bạn có chắc muốn xóa ${selected.size} video?")
-                .setPositiveButton("Xóa") { _, _ -> deleteSelectedVideos(selected) }
-                .setNegativeButton("Hủy", null)
-                .show()
+            trashSelectedVideos(selected)
         }
 
         // Sửa tên video (chỉ 1)
@@ -129,6 +148,20 @@ class VideoFragment : Fragment() {
                 return@setOnClickListener
             }
             showRenameDialog(selected.first().uri)
+        }
+
+        // Sao lưu video đã chọn lên Google Drive
+        view.findViewById<TextView>(R.id.btnBackupVideo).setOnClickListener {
+            val selected = items.filterIsInstance<VideoItem.Video>().filter { it.isSelected }.map { it.uri }
+            if (selected.isEmpty()) {
+                Toast.makeText(requireContext(), "Chưa chọn video nào!", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            DriveBackupHelper.backupUris(requireActivity(), selected) { successCount ->
+                if (!isAdded) return@backupUris
+                Toast.makeText(requireContext(), "Đã sao lưu $successCount/${selected.size} video lên Drive", Toast.LENGTH_LONG).show()
+                exitSelectionMode()
+            }
         }
 
         // Hủy chọn
@@ -185,26 +218,33 @@ class VideoFragment : Fragment() {
         btnDateFilter.setOnClickListener { showDatePicker() }
     }
 
-    private fun deleteSelectedVideos(uris: List<Uri>) {
-        val resolver = requireContext().contentResolver
-        var count = 0
-        for (uri in uris) {
+    private fun trashSelectedVideos(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             try {
-                val rows = resolver.delete(uri, null, null)
-                if (rows > 0) count++
-            } catch (_: Exception) {}
+                pendingTrashUris = uris
+                val pendingIntent = MediaStore.createTrashRequest(requireContext().contentResolver, uris, true)
+                trashLauncher.launch(IntentSenderRequest.Builder(pendingIntent.intentSender).build())
+            } catch (e: Exception) {
+                Toast.makeText(requireContext(), "Lỗi: ${e.message}", Toast.LENGTH_SHORT).show()
+            }
+        } else {
+            TrashManager.trash(requireContext(), uris, TrashManager.Kind.VIDEO)
+            Toast.makeText(requireContext(), "Đã chuyển ${uris.size} video vào thùng rác", Toast.LENGTH_SHORT).show()
+            exitSelectionMode()
+            refreshVideos()
         }
-        Toast.makeText(requireContext(), "Đã xóa $count video", Toast.LENGTH_SHORT).show()
-        exitSelectionMode()
-        refreshVideos()
     }
 
     private fun showRenameDialog(uri: Uri) {
+        val currentName = getCurrentDisplayName(uri)
+        val nameWithoutExt = currentName.substringBeforeLast(".", currentName)
         val et = EditText(requireContext()).apply {
             hint = "Nhập tên mới"
+            setText(nameWithoutExt)
             setPadding(60, 40, 60, 40)
         }
-        AlertDialog.Builder(requireContext())
+        val dialog = AlertDialog.Builder(requireContext())
             .setTitle("Sửa tên video")
             .setView(et)
             .setPositiveButton("Lưu") { _, _ ->
@@ -216,14 +256,24 @@ class VideoFragment : Fragment() {
                 renameMedia(uri, newName)
             }
             .setNegativeButton("Hủy", null)
-            .show()
+            .create()
+        dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
+        dialog.show()
+        et.requestFocus()
+        et.setSelection(0, et.text.length)
     }
 
     private fun renameMedia(uri: Uri, newName: String) {
         try {
-            val values = ContentValues().apply { put(MediaStore.Video.Media.DISPLAY_NAME, newName) }
-            requireContext().contentResolver.update(uri, values, null, null)
-            Toast.makeText(requireContext(), "Đã đổi tên thành $newName", Toast.LENGTH_SHORT).show()
+            val currentDisplayName = getCurrentDisplayName(uri)
+            val updatedDisplayName = buildDisplayName(newName, currentDisplayName)
+            val values = ContentValues().apply { put(MediaStore.Video.Media.DISPLAY_NAME, updatedDisplayName) }
+            val rows = requireContext().contentResolver.update(uri, values, null, null)
+            if (rows > 0) {
+                Toast.makeText(requireContext(), "Đã đổi tên thành $updatedDisplayName", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(requireContext(), "Không thể đổi tên", Toast.LENGTH_SHORT).show()
+            }
         } catch (e: Exception) {
             Toast.makeText(requireContext(), "Lỗi đổi tên: ${e.message}", Toast.LENGTH_SHORT).show()
         }
@@ -231,35 +281,49 @@ class VideoFragment : Fragment() {
         refreshVideos()
     }
 
+    private fun getCurrentDisplayName(uri: Uri): String {
+        val projection = arrayOf(MediaStore.Video.Media.DISPLAY_NAME)
+        requireContext().contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) return cursor.getString(0) ?: ""
+        }
+        return ""
+    }
+
+    private fun buildDisplayName(newName: String, currentDisplayName: String): String {
+        val extension = currentDisplayName.substringAfterLast(".", "")
+        if (extension.isEmpty()) return newName
+        if (newName.endsWith(".$extension", true)) return newName
+        return "$newName.$extension"
+    }
+
     private fun refreshVideos() {
         val context = requireContext()
         Thread {
             val loaded = loadVideos(context)
             recyclerView.post {
+                if (!isAdded) return@post
                 fullItems.clear()
                 fullItems.addAll(loaded)
                 updateItems(loaded)
                 val videoCount = items.filterIsInstance<VideoItem.Video>().size
                 tvCount.text = "$videoCount video"
                 layoutCountBar.visibility = View.VISIBLE
+                swipeRefresh.isRefreshing = false
             }
         }.start()
     }
 
     override fun onResume() {
         super.onResume()
-        val context = requireContext()
-        Thread {
-            val loaded = loadVideos(context)
-            recyclerView.post {
-                fullItems.clear()
-                fullItems.addAll(loaded)
-                updateItems(loaded)
-                val videoCount = items.filterIsInstance<VideoItem.Video>().size
-                tvCount.text = "$videoCount video"
-                layoutCountBar.visibility = View.VISIBLE
-            }
-        }.start()
+        refreshVideos()
+    }
+
+    // Gọi từ MainActivity khi người dùng vừa đóng 1 màn hình đè lên fragmentContainer
+    // (Pixabay...) và quay lại tab này — onResume() KHÔNG tự chạy trong trường hợp đó vì
+    // tab này chưa từng bị pause (xem OnReturnFromOverlay trong MainActivity.kt). Ví dụ:
+    // video vừa tải từ Pixabay cần hiện ra ngay mà không phải tự kéo-để-làm-mới.
+    override fun onReturnFromOverlay() {
+        refreshVideos()
     }
 
     private fun updateItems(newItems: List<VideoItem>) {
@@ -289,6 +353,7 @@ class VideoFragment : Fragment() {
         val dateFormat  = SimpleDateFormat("dd/MM/yyyy", Locale.getDefault())
         val videoMap    = mutableMapOf<String, MutableList<VideoItem.Video>>()
         val collection  = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        val trashedUris = TrashManager.trashedUriSet(context)
 
         context.contentResolver.query(
             collection,
@@ -305,6 +370,7 @@ class VideoFragment : Fragment() {
             val durCol  = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
             while (cursor.moveToNext()) {
                 val uri  = ContentUris.withAppendedId(collection, cursor.getLong(idCol))
+                if (uri.toString() in trashedUris) continue
                 val date = dateFormat.format(Date(cursor.getLong(dateCol) * 1000))
                 videoMap.getOrPut(date) { mutableListOf() }
                     .add(VideoItem.Video(uri, cursor.getLong(durCol)))
@@ -412,7 +478,8 @@ class VideoFragment : Fragment() {
                 is VideoItem.Video -> {
                     val h = holder as VideoVH
 
-                    Glide.with(h.itemView).load(item.uri).centerCrop().into(h.imgThumb)
+                    Glide.with(h.itemView).load(item.uri).centerCrop()
+                        .transition(DrawableTransitionOptions.withCrossFade(200)).into(h.imgThumb)
                     h.iconVideo.visibility  = View.VISIBLE
                     h.tvDuration.visibility = View.VISIBLE
                     h.tvDuration.text       = formatDuration(item.duration)
@@ -461,6 +528,7 @@ class VideoFragment : Fragment() {
                     // Giữ lâu → vào chế độ chọn
                     h.itemView.setOnLongClickListener {
                         if (!isSelectionMode) {
+                            h.itemView.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
                             enterSelectionMode()
                             item.isSelected = true
                             selectedCount   = 1

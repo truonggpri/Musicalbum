@@ -35,6 +35,12 @@ class PlaylistDetailFragment : Fragment() {
 
     private var playlistId: String? = null
     private val rows = mutableListOf<Row>()
+
+    // Bài đã bị chuyển vào thùng rác thì ẩn khỏi danh sách hiển thị (rows), nhưng
+    // vẫn phải giữ lại trong playlist thật sự — nếu không, kéo-thả sắp xếp lại sẽ
+    // ghi đè songUris chỉ bằng phần đang hiển thị và vô tình xóa các bài đó khỏi
+    // playlist trước khi thùng rác kịp tự dọn hoặc người dùng khôi phục.
+    private var hiddenTrashedUris: List<String> = emptyList()
     private lateinit var adapter: SongRowAdapter
     private lateinit var tvTitle: TextView
     private lateinit var tvCount: TextView
@@ -101,7 +107,8 @@ class PlaylistDetailFragment : Fragment() {
 
             override fun clearView(rv: RecyclerView, viewHolder: RecyclerView.ViewHolder) {
                 super.clearView(rv, viewHolder)
-                PlaylistManager.reorderSongs(requireContext(), id, rows.map { it.uri.toString() })
+                val newOrder = rows.map { it.uri.toString() } + hiddenTrashedUris
+                PlaylistManager.reorderSongs(requireContext(), id, newOrder)
             }
 
             override fun isLongPressDragEnabled() = true
@@ -126,7 +133,9 @@ class PlaylistDetailFragment : Fragment() {
         }
         tvTitle.text = playlist.name
         val context = requireContext().applicationContext
-        val uris = playlist.songUris.toList()
+        val trashedUris = TrashManager.trashedUriSet(context)
+        hiddenTrashedUris = playlist.songUris.filter { it in trashedUris }
+        val uris = playlist.songUris.filterNot { it in trashedUris }
         Thread {
             val loaded = uris.map { uriStr ->
                 val uri = Uri.parse(uriStr)
@@ -195,7 +204,7 @@ class PlaylistDetailFragment : Fragment() {
             setText(tvTitle.text)
             setPadding(60, 40, 60, 40)
         }
-        AlertDialog.Builder(requireContext())
+        val dialog = AlertDialog.Builder(requireContext())
             .setTitle("Đổi tên playlist")
             .setView(et)
             .setPositiveButton("Lưu") { _, _ ->
@@ -208,7 +217,11 @@ class PlaylistDetailFragment : Fragment() {
                 tvTitle.text = name
             }
             .setNegativeButton("Hủy", null)
-            .show()
+            .create()
+        dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
+        dialog.show()
+        et.requestFocus()
+        et.setSelection(0, et.text.length)
     }
 
     private fun showMenu(id: String) {
@@ -263,7 +276,9 @@ class PlaylistDetailFragment : Fragment() {
                 imageView.post {
                     if (imageView.tag != targetTag) return@post
                     if (bitmap != null) {
+                        imageView.alpha = 0f
                         imageView.setImageBitmap(bitmap)
+                        imageView.animate().alpha(1f).setDuration(200).start()
                     } else {
                         imageView.setImageResource(android.R.drawable.ic_menu_gallery)
                     }

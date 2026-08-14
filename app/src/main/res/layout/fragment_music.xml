@@ -7,84 +7,125 @@
     android:orientation="vertical"
     android:background="@color/surface_dark">
 
-    <!-- ✅ Thanh chọn nhiều -->
+    <!-- ✅ Thanh chọn nhiều — dãy nút bọc trong HorizontalScrollView vì tab Nhạc có
+         tới 5 nút hành động, dễ tràn khỏi màn hình hẹp nếu xếp cứng trên 1 hàng. -->
     <LinearLayout
         android:id="@+id/layoutSelectionBar"
         android:layout_width="match_parent"
         android:layout_height="52dp"
         android:orientation="horizontal"
         android:gravity="center_vertical"
-        android:paddingHorizontal="16dp"
+        android:paddingStart="16dp"
         android:background="@drawable/bg_selection_bar"
         android:visibility="gone">
 
         <TextView
             android:id="@+id/tvSelectionCount"
-            android:layout_width="0dp"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
+            android:layout_marginEnd="10dp"
+            android:maxLines="1"
+            android:ellipsize="end"
             android:textColor="@color/text_primary"
             android:textSize="13sp"
             android:fontFamily="sans-serif-medium"/>
 
-        <TextView
-            android:id="@+id/btnSelectAll"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Chọn tất cả"
-            android:textColor="@color/primary"
-            android:textSize="13sp"
-            android:background="@drawable/bg_pill_button"
-            android:layout_marginEnd="8dp"/>
+        <HorizontalScrollView
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:scrollbars="none"
+            android:overScrollMode="never"
+            android:clipToPadding="false"
+            android:paddingEnd="16dp">
 
-        <TextView
-            android:id="@+id/btnAddFavMusic"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text=" Yêu thích"
-            android:textColor="@color/heart_red"
-            android:textSize="13sp"
-            android:background="@drawable/bg_pill_button"
-            android:layout_marginEnd="8dp"/>
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
 
-        <TextView
-            android:id="@+id/btnAddToPlaylist"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text=" Playlist"
-            android:textColor="@color/primary_light"
-            android:textSize="13sp"
-            android:background="@drawable/bg_pill_button"
-            android:layout_marginEnd="8dp"/>
+                <TextView
+                    android:id="@+id/btnSelectAll"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Chọn tất cả"
+                    android:textColor="@color/primary"
+                    android:textSize="13sp"
+                    android:background="@drawable/bg_pill_button"
+                    android:layout_marginEnd="8dp"/>
 
-        <TextView
-            android:id="@+id/btnDeleteMusic"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text=" Xóa"
-            android:textColor="@color/error"
-            android:textSize="13sp"
-            android:background="@drawable/bg_pill_button"
-            android:layout_marginEnd="8dp"/>
+                <TextView
+                    android:id="@+id/btnAddFavMusic"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text=" Yêu thích"
+                    android:textColor="@color/heart_red"
+                    android:textSize="13sp"
+                    android:background="@drawable/bg_pill_button"
+                    android:layout_marginEnd="8dp"/>
 
-        <TextView
-            android:id="@+id/btnRenameMusic"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text=" Sửa tên"
-            android:textColor="@color/success"
-            android:textSize="13sp"
-            android:background="@drawable/bg_pill_button"
-            android:layout_marginEnd="8dp"/>
+                <TextView
+                    android:id="@+id/btnAddToPlaylist"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text=" Playlist"
+                    android:textColor="@color/primary_light"
+                    android:textSize="13sp"
+                    android:background="@drawable/bg_pill_button"
+                    android:layout_marginEnd="8dp"/>
 
-        <TextView
-            android:id="@+id/btnCancelMusic"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Hủy"
-            android:textColor="@color/text_secondary"
-            android:textSize="13sp"
-            android:background="@drawable/bg_pill_button"/>
+                <TextView
+                    android:id="@+id/btnDeleteMusic"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text=" Xóa"
+                    android:textColor="@color/error"
+                    android:textSize="13sp"
+                    android:background="@drawable/bg_pill_button"
+                    android:layout_marginEnd="8dp"/>
+
+                <TextView
+                    android:id="@+id/btnRenameMusic"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text=" Sửa tên"
+                    android:textColor="@color/success"
+                    android:textSize="13sp"
+                    android:background="@drawable/bg_pill_button"
+                    android:layout_marginEnd="8dp"/>
+
+                <TextView
+                    android:id="@+id/btnInfoMusic"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text=" Chi tiết"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="13sp"
+                    android:background="@drawable/bg_pill_button"
+                    android:layout_marginEnd="8dp"/>
+
+                <TextView
+                    android:id="@+id/btnBackupMusic"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text=" Sao lưu"
+                    android:textColor="@color/primary_light"
+                    android:textSize="13sp"
+                    android:background="@drawable/bg_pill_button"
+                    android:layout_marginEnd="8dp"/>
+
+                <TextView
+                    android:id="@+id/btnCancelMusic"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Hủy"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="13sp"
+                    android:background="@drawable/bg_pill_button"/>
+
+            </LinearLayout>
+        </HorizontalScrollView>
 
     </LinearLayout>
 
@@ -148,6 +189,16 @@
             android:visibility="gone"/>
 
         <TextView
+            android:id="@+id/btnFreeMusic"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="8dp"
+            android:text=" Nhạc miễn phí"
+            android:textColor="@color/success"
+            android:textSize="12sp"
+            android:background="@drawable/bg_pill_button"/>
+
+        <TextView
             android:id="@+id/btnSortMusic"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -159,14 +210,21 @@
 
     </LinearLayout>
 
-    <androidx.recyclerview.widget.RecyclerView
-        android:id="@+id/rvSongs"
+    <androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+        android:id="@+id/swipeRefresh"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1"
-        android:clipToPadding="false"
-        android:paddingBottom="4dp"
-        android:layoutAnimation="@anim/layout_animation_fall_down"/>
+        android:layout_weight="1">
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/rvSongs"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clipToPadding="false"
+            android:paddingBottom="4dp"
+            android:layoutAnimation="@anim/layout_animation_fall_down"/>
+
+    </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
 
     <!-- ═══ Modern Mini Player ═══ -->
     <LinearLayout
@@ -194,12 +252,16 @@
             android:minHeight="4dp"/>
 
         <LinearLayout
+            android:id="@+id/layoutMiniPlayerRow"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
             android:padding="12dp"
             android:paddingTop="8dp"
-            android:gravity="center_vertical">
+            android:gravity="center_vertical"
+            android:clickable="true"
+            android:focusable="true"
+            android:foreground="?attr/selectableItemBackground">
 
             <!-- Album Art in Mini Player -->
             <androidx.cardview.widget.CardView
@@ -289,6 +351,7 @@
                 android:layout_height="32dp"
                 android:src="@android:drawable/ic_menu_sort_by_size"
                 android:background="@drawable/ripple_circle"
+                android:stateListAnimator="@animator/btn_press_scale"
                 app:tint="@color/text_hint"/>
 
             <ImageButton
@@ -297,6 +360,7 @@
                 android:layout_height="36dp"
                 android:src="@android:drawable/ic_media_previous"
                 android:background="@drawable/ripple_circle"
+                android:stateListAnimator="@animator/btn_press_scale"
                 app:tint="@color/text_primary"
                 android:layout_marginStart="4dp"/>
 
@@ -317,6 +381,7 @@
                 android:layout_height="36dp"
                 android:src="@android:drawable/ic_media_next"
                 android:background="@drawable/ripple_circle"
+                android:stateListAnimator="@animator/btn_press_scale"
                 app:tint="@color/text_primary"/>
 
             <ImageButton
@@ -325,6 +390,7 @@
                 android:layout_height="32dp"
                 android:src="@android:drawable/ic_menu_rotate"
                 android:background="@drawable/ripple_circle"
+                android:stateListAnimator="@animator/btn_press_scale"
                 app:tint="@color/text_hint"
                 android:layout_marginStart="4dp"/>
 
